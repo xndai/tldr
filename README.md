@@ -19,6 +19,7 @@ TLDR is a web app for browsing, searching, and taking notes on academic papers s
 - `TLDR_DB_PATH`: SQLite file path (example: `$TLDR_SERVICE_ROOT/data/tldr.sqlite`).
 - `TLDR_DOCUMENT_ROOT`: service root used to resolve relative PDF paths.
 - `TLDR_PORT`: API server port (default: `3000`).
+- `TLDR_HOST`: bind address (default: `0.0.0.0`).
 - `TLDR_SERVICE_ROOT`: deploy destination used by `deploy.sh`.
 
 ## Local Development
