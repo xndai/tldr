@@ -1,0 +1,183 @@
+import Database from "better-sqlite3";
+import {
+  IsoTimestamp,
+  PaperDetail,
+  PaperId,
+  PaperListItem,
+  PaperSearchQuery,
+  ReadingPosition,
+} from "../shared/models";
+import { CreatePaperInput, PapersRepository } from "./papers-repo";
+
+const ensureSchema = (db: Database.Database): void => {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS papers (
+      id INTEGER PRIMARY KEY,
+      title TEXT NOT NULL,
+      authors TEXT,
+      page_count INTEGER,
+      pdf_path TEXT NOT NULL,
+      last_viewed_at TEXT,
+      last_page INTEGER,
+      last_scroll_y REAL,
+      created_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS reading_positions (
+      paper_id INTEGER PRIMARY KEY,
+      page_number INTEGER NOT NULL,
+      scroll_y REAL NOT NULL,
+      updated_at TEXT,
+      FOREIGN KEY (paper_id) REFERENCES papers(id) ON DELETE CASCADE
+    );
+  `);
+};
+
+const parseAuthors = (authors: string | null): string[] => {
+  if (!authors) return [];
+  try {
+    const parsed = JSON.parse(authors);
+    return Array.isArray(parsed) ? parsed.map(String) : [String(parsed)];
+  } catch {
+    return authors.split(",").map((value) => value.trim()).filter(Boolean);
+  }
+};
+
+const serializeAuthors = (authors: string[]): string => {
+  return JSON.stringify(authors);
+};
+
+export const createSqlitePapersRepository = (dbPath: string): PapersRepository => {
+  const db = new Database(dbPath);
+  ensureSchema(db);
+
+  return {
+    async list(query?: PaperSearchQuery): Promise<PaperListItem[]> {
+      const search = query?.q?.trim().toLowerCase();
+      const sortByLastViewed = query?.sort === "last_viewed";
+      const whereClause = search
+        ? "WHERE lower(title) LIKE ? OR lower(authors) LIKE ? OR lower(pdf_path) LIKE ?"
+        : "";
+      const orderBy = sortByLastViewed ? "ORDER BY last_viewed_at DESC" : "";
+      const stmt = db.prepare(`
+        SELECT id, title, authors, page_count, last_viewed_at
+        FROM papers
+        ${whereClause}
+        ${orderBy}
+      `);
+      const params = search
+        ? [`%${search}%`, `%${search}%`, `%${search}%`]
+        : [];
+      const rows = stmt.all(...params) as Array<{
+        id: number;
+        title: string;
+        authors: string | null;
+        page_count: number | null;
+        last_viewed_at: IsoTimestamp | null;
+      }>;
+
+      return rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        authors: parseAuthors(row.authors),
+        pageCount: row.page_count ?? undefined,
+        lastViewedAt: row.last_viewed_at ?? undefined,
+      }));
+    },
+
+    async getById(paperId: PaperId): Promise<PaperDetail | null> {
+      const stmt = db.prepare(
+        `SELECT id, title, authors, page_count, last_viewed_at, pdf_path FROM papers WHERE id = ?`,
+      );
+      const row = stmt.get(paperId) as
+        | {
+            id: number;
+            title: string;
+            authors: string | null;
+            page_count: number | null;
+            last_viewed_at: IsoTimestamp | null;
+            pdf_path: string;
+          }
+        | undefined;
+      if (!row) return null;
+      return {
+        id: row.id,
+        title: row.title,
+        authors: parseAuthors(row.authors),
+        pageCount: row.page_count ?? undefined,
+        lastViewedAt: row.last_viewed_at ?? undefined,
+        pdfPath: row.pdf_path,
+      };
+    },
+
+    async getReadingPosition(paperId: PaperId): Promise<ReadingPosition | null> {
+      const stmt = db.prepare(
+        `SELECT paper_id, page_number, scroll_y, updated_at FROM reading_positions WHERE paper_id = ?`,
+      );
+      const row = stmt.get(paperId) as
+        | {
+            paper_id: number;
+            page_number: number;
+            scroll_y: number;
+            updated_at: IsoTimestamp | null;
+          }
+        | undefined;
+      if (!row) return null;
+      return {
+        paperId: row.paper_id,
+        pageNumber: row.page_number,
+        scrollY: row.scroll_y,
+        updatedAt: row.updated_at ?? undefined,
+      };
+    },
+
+    async updateReadingPosition(position: ReadingPosition): Promise<void> {
+      const now = new Date().toISOString();
+      const upsert = db.prepare(
+        `
+        INSERT INTO reading_positions (paper_id, page_number, scroll_y, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(paper_id) DO UPDATE SET
+          page_number = excluded.page_number,
+          scroll_y = excluded.scroll_y,
+          updated_at = excluded.updated_at
+        `,
+      );
+      upsert.run(position.paperId, position.pageNumber, position.scrollY, now);
+
+      const updatePaper = db.prepare(
+        `
+        UPDATE papers
+        SET last_viewed_at = ?, last_page = ?, last_scroll_y = ?
+        WHERE id = ?
+        `,
+      );
+      updatePaper.run(now, position.pageNumber, position.scrollY, position.paperId);
+    },
+
+    async createPaper(input: CreatePaperInput): Promise<PaperDetail> {
+      const now = new Date().toISOString();
+      const insert = db.prepare(
+        `
+        INSERT INTO papers (title, authors, page_count, pdf_path, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        `,
+      );
+      const info = insert.run(
+        input.title,
+        serializeAuthors(input.authors),
+        input.pageCount ?? null,
+        input.pdfPath,
+        now,
+      );
+      return {
+        id: Number(info.lastInsertRowid),
+        title: input.title,
+        authors: input.authors,
+        pageCount: input.pageCount,
+        lastViewedAt: undefined,
+        pdfPath: input.pdfPath,
+      };
+    },
+  };
+};

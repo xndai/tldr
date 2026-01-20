@@ -1,0 +1,78 @@
+# TLDR
+
+TLDR is a web app for browsing, searching, and taking notes on academic papers stored as PDFs. This repo currently contains the backend API scaffold (Fastify + SQLite) for the Stage 1 MVP.
+
+## Features (Stage 1)
+
+- Split view UI support: list of papers + PDF reader.
+- Searchable paper list (title/author/filename).
+- Resume reading from last page + normalized scroll position.
+- PDF streaming endpoint with range requests.
+
+## Requirements
+
+- Node.js (LTS recommended)
+- SQLite (embedded via `better-sqlite3`)
+
+## Environment Variables
+
+- `TLDR_DB_PATH`: SQLite file path (example: `$TLDR_SERVICE_ROOT/data/tldr.sqlite`).
+- `TLDR_DOCUMENT_ROOT`: service root used to resolve relative PDF paths.
+- `TLDR_PORT`: API server port (default: `3000`).
+- `TLDR_SERVICE_ROOT`: deploy destination used by `deploy.sh`.
+
+## Local Development
+
+```bash
+npm install
+npm run dev
+```
+
+## Build
+
+```bash
+npm run build
+```
+
+## Deploy
+
+```bash
+export TLDR_SERVICE_ROOT=/path/to/tldr-service
+./deploy.sh
+```
+
+On first deploy (or when dependencies change), `deploy.sh` runs `npm ci --omit=dev` in the service root.
+
+## Run (Deployed)
+
+```bash
+cd "$TLDR_SERVICE_ROOT"
+export TLDR_DB_PATH="$TLDR_SERVICE_ROOT/data/tldr.sqlite"
+export TLDR_DOCUMENT_ROOT="$TLDR_SERVICE_ROOT"
+export TLDR_PORT=3000
+node dist/server.js
+```
+
+## Add a Paper
+
+1) Copy a PDF into `"$TLDR_SERVICE_ROOT/data/papers"`.
+2) Register it via the API:
+
+```bash
+curl -X POST http://localhost:3000/api/papers \
+  -H "Content-Type: application/json" \
+  -d '{"pdfPath":"data/papers/your.pdf"}'
+```
+
+## API Endpoints
+
+- `GET /api/papers?q=...`: list/search papers.
+- `GET /api/papers/:paperId`: paper details + last reading position.
+- `PUT /api/papers/:paperId/reading-position`: update reading position.
+- `GET /api/papers/:paperId/file`: stream the PDF.
+- `POST /api/papers`: add a paper by relative path.
+
+## Notes
+
+- PDF paths are stored relative to `TLDR_DOCUMENT_ROOT`.
+- `last_scroll_y` is normalized 0..1 within the last viewed page.
