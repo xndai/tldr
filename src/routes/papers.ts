@@ -2,12 +2,12 @@ import { FastifyInstance } from "fastify";
 import fs from "node:fs";
 import path from "node:path";
 import pdfParse from "pdf-parse";
-import { PapersRepository } from "../data/papers-repo";
+import { PapersRepository } from "../data/papers-repo.js";
 import {
   PaperId,
   PaperSearchQuery,
   ReadingPosition,
-} from "../shared/models";
+} from "../shared/models.js";
 
 const parsePaperId = (value: string): PaperId => Number(value);
 

@@ -5,7 +5,7 @@ import {
   PaperListItem,
   PaperSearchQuery,
   ReadingPosition,
-} from "../shared/models";
+} from "../shared/models.js";
 
 export interface PapersRepository {
   list(query?: PaperSearchQuery): Promise<PaperListItem[]>;

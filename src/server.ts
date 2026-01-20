@@ -1,7 +1,7 @@
 import Fastify from "fastify";
-import { createInMemoryPapersRepository } from "./data/papers-repo";
-import { createSqlitePapersRepository } from "./data/sqlite-papers-repo";
-import { registerPapersRoutes } from "./routes/papers";
+import { createInMemoryPapersRepository } from "./data/papers-repo.js";
+import { createSqlitePapersRepository } from "./data/sqlite-papers-repo.js";
+import { registerPapersRoutes } from "./routes/papers.js";
 
 const app = Fastify({ logger: true });
 

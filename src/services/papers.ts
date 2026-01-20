@@ -4,7 +4,7 @@ import {
   PaperSearchQuery,
   PaperId,
   ReadingPosition,
-} from "../shared/models";
+} from "../shared/models.js";
 
 export interface ListPapersResponse {
   items: PaperListItem[];

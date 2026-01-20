@@ -6,8 +6,8 @@ import {
   PaperListItem,
   PaperSearchQuery,
   ReadingPosition,
-} from "../shared/models";
-import { CreatePaperInput, PapersRepository } from "./papers-repo";
+} from "../shared/models.js";
+import { CreatePaperInput, PapersRepository } from "./papers-repo.js";
 
 const ensureSchema = (db: Database.Database): void => {
   db.exec(`
