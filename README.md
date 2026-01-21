@@ -54,6 +54,10 @@ export TLDR_PORT=3000
 node dist/server.js
 ```
 
+## Web UI
+
+The backend serves a simple split-view UI at `http://localhost:3000/`. It calls the API endpoints directly and uses PDF.js via CDN.
+
 ## Add a Paper
 
 1) Copy a PDF into `"$TLDR_SERVICE_ROOT/data/papers"`.

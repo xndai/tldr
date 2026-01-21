@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TLDR Papers</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand__label">TLDR</span>
+          <span class="brand__sub">papers</span>
+        </div>
+        <label class="search" for="search">
+          <span class="search__icon">⌕</span>
+          <input id="search" type="text" placeholder="Search title, author, or filename" />
+        </label>
+        <div id="paper-list" class="paper-list"></div>
+        <div class="status" id="status"></div>
+      </aside>
+
+      <main class="viewer">
+        <header class="viewer__header">
+          <div class="viewer__title" id="viewer-title">Select a paper</div>
+          <div class="viewer__controls">
+            <button id="zoom-out" class="btn" type="button">-</button>
+            <span id="zoom-label">100%</span>
+            <button id="zoom-in" class="btn" type="button">+</button>
+          </div>
+        </header>
+        <section class="viewer__body" id="viewer">
+          <div id="pdf-pages" class="pdf-pages"></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

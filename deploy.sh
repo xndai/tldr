@@ -16,11 +16,13 @@ fi
 
 mkdir -p "$TLDR_SERVICE_ROOT"
 mkdir -p "$TLDR_SERVICE_ROOT/dist"
+mkdir -p "$TLDR_SERVICE_ROOT/public"
 mkdir -p "$TLDR_SERVICE_ROOT/data"
 mkdir -p "$TLDR_SERVICE_ROOT/data/papers"
 mkdir -p "$TLDR_SERVICE_ROOT/logs"
 
 cp -r dist/* "$TLDR_SERVICE_ROOT/dist/"
+cp -r public/* "$TLDR_SERVICE_ROOT/public/"
 
 if [ -f package.json ]; then
   cp package.json "$TLDR_SERVICE_ROOT/"

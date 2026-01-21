@@ -1,9 +1,16 @@
 import Fastify from "fastify";
+import fastifyStatic from "@fastify/static";
+import path from "node:path";
 import { createInMemoryPapersRepository } from "./data/papers-repo.js";
 import { createSqlitePapersRepository } from "./data/sqlite-papers-repo.js";
 import { registerPapersRoutes } from "./routes/papers.js";
 
 const app = Fastify({ logger: true });
+
+app.register(fastifyStatic, {
+  root: path.join(process.cwd(), "public"),
+  prefix: "/",
+});
 
 const repo = process.env.TLDR_DB_PATH
   ? createSqlitePapersRepository(process.env.TLDR_DB_PATH)
