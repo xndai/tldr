@@ -73,6 +73,12 @@ curl -X POST http://localhost:3000/api/papers \
 - `GET /api/papers/:paperId/file`: stream the PDF.
 - `POST /api/papers`: add a paper by relative path.
 
+Example search with spaces:
+
+```bash
+curl "http://localhost:3000/api/papers?q=large%20language%20models"
+```
+
 ## Notes
 
 - PDF paths are stored relative to `TLDR_DOCUMENT_ROOT`.
