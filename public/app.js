@@ -14,6 +14,7 @@ let currentPdf = null;
 let currentPaperId = null;
 let currentReadingPosition = null;
 let updateTimer = null;
+let lastSentPosition = null;
 
 const setStatus = (message) => {
   statusEl.textContent = message;
@@ -69,6 +70,10 @@ const selectPaper = async (paperId, cardEl) => {
     cardEl.classList.add("active");
   }
 
+  if (currentPaperId) {
+    updateReadingPosition().catch(() => undefined);
+  }
+
   setStatus("Loading paper...");
   const response = await fetch(`/api/papers/${paperId}`);
   if (!response.ok) {
@@ -78,6 +83,7 @@ const selectPaper = async (paperId, cardEl) => {
   const data = await response.json();
   currentPaperId = data.paper.id;
   currentReadingPosition = data.readingPosition ?? null;
+  lastSentPosition = null;
   await loadPdf(`/api/papers/${paperId}/file`);
   setStatus("");
 };
@@ -85,27 +91,102 @@ const selectPaper = async (paperId, cardEl) => {
 const loadPdf = async (url) => {
   pagesContainer.innerHTML = "";
   currentPdf = await pdfjsLib.getDocument(url).promise;
-  await renderPdf();
-  restoreReadingPosition();
+  const targetPage = currentReadingPosition?.pageNumber ?? 1;
+  await renderPdf(targetPage);
 };
 
-const renderPdf = async () => {
+const getCurrentPosition = () => {
+  if (!currentPaperId || !currentPdf) return null;
+  const scrollTop = viewer.scrollTop;
+  const pages = Array.from(pagesContainer.querySelectorAll(".pdf-page"));
+  let currentPage = null;
+  for (let i = pages.length - 1; i >= 0; i -= 1) {
+    const page = pages[i];
+    if (page.offsetTop <= scrollTop + 4) {
+      currentPage = page;
+      break;
+    }
+  }
+  if (!currentPage) return null;
+  const pageNumber = Number(currentPage.dataset.pageNumber);
+  const pageHeight = currentPage.clientHeight;
+  const scrollY = Math.min(
+    1,
+    Math.max(0, (scrollTop - currentPage.offsetTop) / pageHeight),
+  );
+  const roundedScroll = Math.round(scrollY * 100) / 100;
+  return {
+    paperId: currentPaperId,
+    pageNumber,
+    scrollY: roundedScroll,
+  };
+};
+
+const renderPdf = async (targetPageNumber) => {
   pagesContainer.innerHTML = "";
-  const pageCount = currentPdf.numPages;
+  const pdfRef = currentPdf;
+  const pageCount = pdfRef.numPages;
+  const targetPage = Math.min(Math.max(1, targetPageNumber), pageCount);
+  const viewports = new Map();
+
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-    const page = await currentPdf.getPage(pageNumber);
+    const container = document.createElement("div");
+    container.className = "pdf-page";
+    container.dataset.pageNumber = String(pageNumber);
+    pagesContainer.appendChild(container);
+  }
+
+  for (let pageNumber = 1; pageNumber <= targetPage; pageNumber += 1) {
+    const page = await pdfRef.getPage(pageNumber);
     const viewport = page.getViewport({ scale: currentScale });
+    viewports.set(pageNumber, viewport);
+    const container = pagesContainer.querySelector(
+      `.pdf-page[data-page-number='${pageNumber}']`,
+    );
+    if (container) {
+      container.style.width = `${viewport.width}px`;
+      container.style.height = `${viewport.height}px`;
+    }
+    if (pageNumber === targetPage) {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      if (container) {
+        container.appendChild(canvas);
+      }
+      await page.render({ canvasContext: context, viewport }).promise;
+    }
+  }
+
+  restoreReadingPosition();
+
+  setTimeout(() => {
+    renderRemainingPages(pdfRef, pageCount, viewports, targetPage);
+  }, 0);
+};
+
+const renderRemainingPages = async (pdfRef, pageCount, viewports, targetPage) => {
+  if (pdfRef !== currentPdf) return;
+  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+    if (pageNumber === targetPage) continue;
+    const container = pagesContainer.querySelector(
+      `.pdf-page[data-page-number='${pageNumber}']`,
+    );
+    if (!container) continue;
+    if (container.querySelector("canvas")) continue;
+
+    const page = await pdfRef.getPage(pageNumber);
+    const viewport = viewports.get(pageNumber) ?? page.getViewport({ scale: currentScale });
+    viewports.set(pageNumber, viewport);
+    container.style.width = `${viewport.width}px`;
+    container.style.height = `${viewport.height}px`;
+
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     canvas.width = viewport.width;
     canvas.height = viewport.height;
-
-    const container = document.createElement("div");
-    container.className = "pdf-page";
-    container.dataset.pageNumber = String(pageNumber);
     container.appendChild(canvas);
-    pagesContainer.appendChild(container);
-
     await page.render({ canvasContext: context, viewport }).promise;
   }
 };
@@ -123,42 +204,44 @@ const restoreReadingPosition = () => {
 };
 
 const updateReadingPosition = async () => {
-  if (!currentPaperId || !currentPdf) return;
-  const scrollTop = viewer.scrollTop;
-  const pages = Array.from(pagesContainer.querySelectorAll(".pdf-page"));
-  let currentPage = null;
-  for (let i = pages.length - 1; i >= 0; i -= 1) {
-    const page = pages[i];
-    if (page.offsetTop <= scrollTop + 4) {
-      currentPage = page;
-      break;
-    }
+  const position = getCurrentPosition();
+  if (!position) return;
+
+  if (
+    lastSentPosition &&
+    lastSentPosition.paperId === position.paperId &&
+    lastSentPosition.pageNumber === position.pageNumber &&
+    Math.abs(lastSentPosition.scrollY - position.scrollY) < 0.01
+  ) {
+    return;
   }
-  if (!currentPage) return;
-  const pageNumber = Number(currentPage.dataset.pageNumber);
-  const pageHeight = currentPage.clientHeight;
-  const scrollY = Math.min(
-    1,
-    Math.max(0, (scrollTop - currentPage.offsetTop) / pageHeight),
-  );
 
   await fetch(`/api/papers/${currentPaperId}/reading-position`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      position: {
-        paperId: currentPaperId,
-        pageNumber,
-        scrollY,
-      },
+      position,
     }),
   });
+
+  lastSentPosition = position;
 };
 
 viewer.addEventListener("scroll", () => {
   debounceUpdate(() => {
     updateReadingPosition().catch(() => undefined);
   }, 600);
+});
+
+window.addEventListener("beforeunload", () => {
+  const position = getCurrentPosition();
+  if (!position) return;
+  const payload = JSON.stringify({ position });
+  const blob = new Blob([payload], { type: "application/json" });
+  navigator.sendBeacon(
+    `/api/papers/${position.paperId}/reading-position`,
+    blob,
+  );
 });
 
 searchInput.addEventListener("input", async (event) => {
