@@ -6,15 +6,10 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 const listContainer = document.getElementById("paper-list");
 const searchInput = document.getElementById("search");
 const statusEl = document.getElementById("status");
-const viewerTitle = document.getElementById("viewer-title");
 const viewer = document.getElementById("viewer");
 const pagesContainer = document.getElementById("pdf-pages");
-const zoomLabel = document.getElementById("zoom-label");
 
-const zoomInButton = document.getElementById("zoom-in");
-const zoomOutButton = document.getElementById("zoom-out");
-
-let currentScale = 1.0;
+const currentScale = 1.0;
 let currentPdf = null;
 let currentPaperId = null;
 let currentReadingPosition = null;
@@ -83,7 +78,6 @@ const selectPaper = async (paperId, cardEl) => {
   const data = await response.json();
   currentPaperId = data.paper.id;
   currentReadingPosition = data.readingPosition ?? null;
-  viewerTitle.textContent = data.paper.title;
   await loadPdf(`/api/papers/${paperId}/file`);
   setStatus("");
 };
@@ -114,7 +108,6 @@ const renderPdf = async () => {
 
     await page.render({ canvasContext: context, viewport }).promise;
   }
-  zoomLabel.textContent = `${Math.round(currentScale * 100)}%`;
 };
 
 const restoreReadingPosition = () => {
@@ -166,20 +159,6 @@ viewer.addEventListener("scroll", () => {
   debounceUpdate(() => {
     updateReadingPosition().catch(() => undefined);
   }, 600);
-});
-
-zoomInButton.addEventListener("click", async () => {
-  if (!currentPdf) return;
-  currentScale = Math.min(2.0, currentScale + 0.1);
-  await renderPdf();
-  restoreReadingPosition();
-});
-
-zoomOutButton.addEventListener("click", async () => {
-  if (!currentPdf) return;
-  currentScale = Math.max(0.5, currentScale - 0.1);
-  await renderPdf();
-  restoreReadingPosition();
 });
 
 searchInput.addEventListener("input", async (event) => {

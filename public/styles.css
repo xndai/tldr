@@ -132,42 +132,6 @@ body {
   overflow: hidden;
 }
 
-.viewer__header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: var(--surface);
-  padding: 12px 18px;
-  border-radius: 18px;
-  box-shadow: var(--shadow);
-}
-
-.viewer__title {
-  font-weight: 600;
-  font-size: 16px;
-}
-
-.viewer__controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.btn {
-  border: none;
-  background: var(--accent);
-  color: white;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.btn:hover {
-  background: var(--accent-strong);
-}
-
 .viewer__body {
   background: rgba(255, 255, 255, 0.6);
   border-radius: 22px;
@@ -177,6 +141,7 @@ body {
   flex: 1;
   min-height: 0;
 }
+
 
 .pdf-pages {
   display: flex;
