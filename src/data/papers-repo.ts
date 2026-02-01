@@ -1,10 +1,12 @@
 import {
   IsoTimestamp,
+  PaperHighlight,
   PaperDetail,
   PaperId,
   PaperListItem,
   PaperSearchQuery,
   ReadingPosition,
+  HighlightRect,
 } from "../shared/models.js";
 
 export interface PapersRepository {
@@ -13,6 +15,9 @@ export interface PapersRepository {
   getReadingPosition(paperId: PaperId): Promise<ReadingPosition | null>;
   updateReadingPosition(position: ReadingPosition): Promise<void>;
   createPaper(input: CreatePaperInput): Promise<PaperDetail>;
+  listHighlights(paperId: PaperId): Promise<PaperHighlight[]>;
+  createHighlight(input: CreateHighlightInput): Promise<PaperHighlight>;
+  addHighlightNote(input: AddHighlightNoteInput): Promise<PaperHighlight | null>;
 }
 
 export interface CreatePaperInput {
@@ -20,6 +25,18 @@ export interface CreatePaperInput {
   authors: string[];
   pageCount?: number;
   pdfPath: string;
+}
+
+export interface CreateHighlightInput {
+  paperId: PaperId;
+  pageNumber: number;
+  rects: HighlightRect[];
+  noteText?: string;
+}
+
+export interface AddHighlightNoteInput {
+  highlightId: number;
+  noteText: string;
 }
 
 interface PaperRecord extends PaperDetail {
@@ -49,6 +66,9 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
   let nextId = 2;
 
   const positions = new Map<PaperId, ReadingPositionRecord>();
+  const highlights = new Map<number, PaperHighlight>();
+  let nextHighlightId = 1;
+  let nextNoteId = 1;
 
   return {
     async list(query?: PaperSearchQuery): Promise<PaperListItem[]> {
@@ -123,6 +143,60 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
         lastViewedAt: record.lastViewedAt,
         pdfPath: record.pdfPath,
       };
+    },
+
+    async listHighlights(paperId: PaperId): Promise<PaperHighlight[]> {
+      return Array.from(highlights.values())
+        .filter((highlight) => highlight.paperId === paperId)
+        .map((highlight) => ({
+          ...highlight,
+          notes: [...highlight.notes].sort((a, b) => {
+            const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+            const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+            return bTime - aTime;
+          }),
+        }));
+    },
+
+    async createHighlight(input: CreateHighlightInput): Promise<PaperHighlight> {
+      const now = nowIso();
+      const highlightId = nextHighlightId++;
+      const notes = [];
+      if (input.noteText && input.noteText.trim()) {
+        notes.push({
+          id: nextNoteId++,
+          highlightId,
+          noteText: input.noteText.trim(),
+          createdAt: now,
+        });
+      }
+      const highlight: PaperHighlight = {
+        id: highlightId,
+        paperId: input.paperId,
+        pageNumber: input.pageNumber,
+        rects: input.rects,
+        createdAt: now,
+        notes,
+      };
+      highlights.set(highlightId, highlight);
+      return highlight;
+    },
+
+    async addHighlightNote(
+      input: AddHighlightNoteInput,
+    ): Promise<PaperHighlight | null> {
+      const highlight = highlights.get(input.highlightId);
+      if (!highlight) return null;
+      const now = nowIso();
+      const note = {
+        id: nextNoteId++,
+        highlightId: highlight.id,
+        noteText: input.noteText,
+        createdAt: now,
+      };
+      highlight.notes = [note, ...highlight.notes];
+      highlights.set(highlight.id, highlight);
+      return highlight;
     },
   };
 };

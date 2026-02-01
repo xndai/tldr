@@ -1,13 +1,21 @@
 import Database from "better-sqlite3";
 import {
   IsoTimestamp,
+  HighlightRect,
+  HighlightNote,
+  PaperHighlight,
   PaperDetail,
   PaperId,
   PaperListItem,
   PaperSearchQuery,
   ReadingPosition,
 } from "../shared/models.js";
-import { CreatePaperInput, PapersRepository } from "./papers-repo.js";
+import {
+  AddHighlightNoteInput,
+  CreateHighlightInput,
+  CreatePaperInput,
+  PapersRepository,
+} from "./papers-repo.js";
 
 const ensureSchema = (db: Database.Database): void => {
   db.exec(`
@@ -30,6 +38,23 @@ const ensureSchema = (db: Database.Database): void => {
       updated_at TEXT,
       FOREIGN KEY (paper_id) REFERENCES papers(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS paper_highlights (
+      id INTEGER PRIMARY KEY,
+      paper_id INTEGER NOT NULL,
+      page_number INTEGER NOT NULL,
+      rects_json TEXT NOT NULL,
+      created_at TEXT,
+      FOREIGN KEY (paper_id) REFERENCES papers(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS highlight_notes (
+      id INTEGER PRIMARY KEY,
+      highlight_id INTEGER NOT NULL,
+      note_text TEXT NOT NULL,
+      created_at TEXT,
+      FOREIGN KEY (highlight_id) REFERENCES paper_highlights(id) ON DELETE CASCADE
+    );
   `);
 };
 
@@ -45,6 +70,19 @@ const parseAuthors = (authors: string | null): string[] => {
 
 const serializeAuthors = (authors: string[]): string => {
   return JSON.stringify(authors);
+};
+
+const serializeRects = (rects: HighlightRect[]): string => {
+  return JSON.stringify(rects);
+};
+
+const parseRects = (rects: string): HighlightRect[] => {
+  try {
+    const parsed = JSON.parse(rects);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 };
 
 export const createSqlitePapersRepository = (dbPath: string): PapersRepository => {
@@ -177,6 +215,152 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         pageCount: input.pageCount,
         lastViewedAt: undefined,
         pdfPath: input.pdfPath,
+      };
+    },
+
+    async listHighlights(paperId: PaperId): Promise<PaperHighlight[]> {
+      const highlightRows = db
+        .prepare(
+          `SELECT id, paper_id, page_number, rects_json, created_at FROM paper_highlights WHERE paper_id = ? ORDER BY created_at DESC`,
+        )
+        .all(paperId) as Array<{
+        id: number;
+        paper_id: number;
+        page_number: number;
+        rects_json: string;
+        created_at: IsoTimestamp | null;
+      }>;
+
+      const highlightIds = highlightRows.map((row) => row.id);
+      const notesByHighlight = new Map<number, HighlightNote[]>();
+
+      if (highlightIds.length > 0) {
+        const placeholders = highlightIds.map(() => "?").join(",");
+        const noteRows = db
+          .prepare(
+            `SELECT id, highlight_id, note_text, created_at FROM highlight_notes WHERE highlight_id IN (${placeholders}) ORDER BY created_at DESC`,
+          )
+          .all(...highlightIds) as Array<{
+          id: number;
+          highlight_id: number;
+          note_text: string;
+          created_at: IsoTimestamp | null;
+        }>;
+
+        for (const row of noteRows) {
+          const notes = notesByHighlight.get(row.highlight_id) ?? [];
+          notes.push({
+            id: row.id,
+            highlightId: row.highlight_id,
+            noteText: row.note_text,
+            createdAt: row.created_at ?? undefined,
+          });
+          notesByHighlight.set(row.highlight_id, notes);
+        }
+      }
+
+      return highlightRows.map((row) => ({
+        id: row.id,
+        paperId: row.paper_id,
+        pageNumber: row.page_number,
+        rects: parseRects(row.rects_json),
+        createdAt: row.created_at ?? undefined,
+        notes: notesByHighlight.get(row.id) ?? [],
+      }));
+    },
+
+    async createHighlight(input: CreateHighlightInput): Promise<PaperHighlight> {
+      const now = new Date().toISOString();
+      const insertHighlight = db.prepare(
+        `
+        INSERT INTO paper_highlights (paper_id, page_number, rects_json, created_at)
+        VALUES (?, ?, ?, ?)
+        `,
+      );
+      const info = insertHighlight.run(
+        input.paperId,
+        input.pageNumber,
+        serializeRects(input.rects),
+        now,
+      );
+      const highlightId = Number(info.lastInsertRowid);
+      const notes: HighlightNote[] = [];
+      if (input.noteText && input.noteText.trim()) {
+        const insertNote = db.prepare(
+          `
+          INSERT INTO highlight_notes (highlight_id, note_text, created_at)
+          VALUES (?, ?, ?)
+          `,
+        );
+        const noteInfo = insertNote.run(highlightId, input.noteText.trim(), now);
+        notes.push({
+          id: Number(noteInfo.lastInsertRowid),
+          highlightId,
+          noteText: input.noteText.trim(),
+          createdAt: now,
+        });
+      }
+
+      return {
+        id: highlightId,
+        paperId: input.paperId,
+        pageNumber: input.pageNumber,
+        rects: input.rects,
+        createdAt: now,
+        notes,
+      };
+    },
+
+    async addHighlightNote(
+      input: AddHighlightNoteInput,
+    ): Promise<PaperHighlight | null> {
+      const now = new Date().toISOString();
+      const insertNote = db.prepare(
+        `
+        INSERT INTO highlight_notes (highlight_id, note_text, created_at)
+        VALUES (?, ?, ?)
+        `,
+      );
+      insertNote.run(input.highlightId, input.noteText, now);
+
+      const highlightRow = db
+        .prepare(
+          `SELECT id, paper_id, page_number, rects_json, created_at FROM paper_highlights WHERE id = ?`,
+        )
+        .get(input.highlightId) as
+        | {
+            id: number;
+            paper_id: number;
+            page_number: number;
+            rects_json: string;
+            created_at: IsoTimestamp | null;
+          }
+        | undefined;
+      if (!highlightRow) return null;
+
+      const notes = db
+        .prepare(
+          `SELECT id, highlight_id, note_text, created_at FROM highlight_notes WHERE highlight_id = ? ORDER BY created_at DESC`,
+        )
+        .all(input.highlightId) as Array<{
+        id: number;
+        highlight_id: number;
+        note_text: string;
+        created_at: IsoTimestamp | null;
+      }>;
+
+      return {
+        id: highlightRow.id,
+        paperId: highlightRow.paper_id,
+        pageNumber: highlightRow.page_number,
+        rects: parseRects(highlightRow.rects_json),
+        createdAt: highlightRow.created_at ?? undefined,
+        notes: notes.map((note) => ({
+          id: note.id,
+          highlightId: note.highlight_id,
+          noteText: note.note_text,
+          createdAt: note.created_at ?? undefined,
+        })),
       };
     },
   };

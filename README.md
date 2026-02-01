@@ -69,6 +69,16 @@ curl -X POST http://localhost:3000/api/papers \
   -d '{"pdfPath":"data/papers/your.pdf"}'
 ```
 
+## Reindex Metadata
+
+If older entries used filenames as titles, re-run metadata extraction:
+
+```bash
+export TLDR_DB_PATH="/home/dexi/services/tldr/data/tldr.sqlite"
+export TLDR_DOCUMENT_ROOT="/home/dexi/services/tldr/data/papers"
+npm run reindex:metadata
+```
+
 ## API Endpoints
 
 - `GET /api/papers?q=...`: list/search papers.

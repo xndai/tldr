@@ -34,6 +34,20 @@
       </main>
     </div>
 
+    <div id="note-popover" class="note-popover hidden">
+      <div class="note-popover__header">Notes</div>
+      <div id="note-list" class="note-popover__list"></div>
+      <textarea
+        id="note-input"
+        class="note-popover__input"
+        placeholder="Write a note..."
+      ></textarea>
+      <div class="note-popover__actions">
+        <button id="note-save" type="button">Save note</button>
+        <button id="note-close" type="button" class="ghost">Close</button>
+      </div>
+    </div>
+
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script src="/app.js"></script>
   </body>

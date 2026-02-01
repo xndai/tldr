@@ -35,3 +35,26 @@ export interface PaperSearchQuery {
   q?: string;
   sort?: "last_viewed";
 }
+
+export interface HighlightRect {
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  width: number; // normalized 0..1
+  height: number; // normalized 0..1
+}
+
+export interface HighlightNote {
+  id: number;
+  highlightId: number;
+  noteText: string;
+  createdAt?: IsoTimestamp;
+}
+
+export interface PaperHighlight {
+  id: number;
+  paperId: PaperId;
+  pageNumber: number;
+  rects: HighlightRect[];
+  createdAt?: IsoTimestamp;
+  notes: HighlightNote[];
+}

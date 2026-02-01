@@ -4,6 +4,8 @@ import {
   PaperSearchQuery,
   PaperId,
   ReadingPosition,
+  PaperHighlight,
+  HighlightRect,
 } from "../shared/models.js";
 
 export interface ListPapersResponse {
@@ -27,10 +29,41 @@ export interface CreatePaperResponse {
   paper: PaperDetail;
 }
 
+export interface CreateHighlightRequest {
+  pageNumber: number;
+  rects: HighlightRect[];
+  noteText?: string;
+}
+
+export interface CreateHighlightResponse {
+  highlight: PaperHighlight;
+}
+
+export interface AddHighlightNoteRequest {
+  noteText: string;
+}
+
+export interface AddHighlightNoteResponse {
+  highlight: PaperHighlight;
+}
+
+export interface ListHighlightsResponse {
+  items: PaperHighlight[];
+}
+
 export interface PapersService {
   listPapers(query?: PaperSearchQuery): Promise<ListPapersResponse>;
   getPaper(paperId: PaperId): Promise<GetPaperResponse>;
   createPaper(request: CreatePaperRequest): Promise<CreatePaperResponse>;
+  listHighlights(paperId: PaperId): Promise<ListHighlightsResponse>;
+  createHighlight(
+    paperId: PaperId,
+    request: CreateHighlightRequest,
+  ): Promise<CreateHighlightResponse>;
+  addHighlightNote(
+    highlightId: number,
+    request: AddHighlightNoteRequest,
+  ): Promise<AddHighlightNoteResponse>;
   updateReadingPosition(
     paperId: PaperId,
     request: UpdateReadingPositionRequest,
@@ -43,5 +76,8 @@ export const PapersApiRoutes = {
   detail: "GET /api/papers/:paperId",
   file: "GET /api/papers/:paperId/file",
   create: "POST /api/papers",
+  listHighlights: "GET /api/papers/:paperId/highlights",
+  createHighlight: "POST /api/papers/:paperId/highlights",
+  addHighlightNote: "POST /api/highlights/:highlightId/notes",
   updateReadingPosition: "PUT /api/papers/:paperId/reading-position",
 } as const;

@@ -8,16 +8,37 @@ const searchInput = document.getElementById("search");
 const statusEl = document.getElementById("status");
 const viewer = document.getElementById("viewer");
 const pagesContainer = document.getElementById("pdf-pages");
+const notePopover = document.getElementById("note-popover");
+const noteList = document.getElementById("note-list");
+const noteInput = document.getElementById("note-input");
+const noteSave = document.getElementById("note-save");
+const noteClose = document.getElementById("note-close");
 
-const currentScale = 1.0;
+const currentScale = 1.8;
+const deviceScale = window.devicePixelRatio || 1;
+const DEBUG_RENDER = true;
 let currentPdf = null;
 let currentPaperId = null;
 let currentReadingPosition = null;
 let updateTimer = null;
 let lastSentPosition = null;
+let currentHighlights = new Map();
+let activeHighlightId = null;
+let pendingHighlight = null;
+let suppressCloseOnce = false;
+let pageRenderState = new Map();
+let pageViewportCache = new Map();
+let scrollRenderTimer = null;
+let currentPageElements = null;
 
 const setStatus = (message) => {
   statusEl.textContent = message;
+};
+
+const debugLog = (...args) => {
+  if (DEBUG_RENDER) {
+    console.debug("[tldr]", ...args);
+  }
 };
 
 const debounceUpdate = (fn, waitMs) => {
@@ -25,6 +46,57 @@ const debounceUpdate = (fn, waitMs) => {
     clearTimeout(updateTimer);
   }
   updateTimer = setTimeout(fn, waitMs);
+};
+
+const hidePopover = () => {
+  notePopover.classList.add("hidden");
+  noteInput.value = "";
+  activeHighlightId = null;
+  pendingHighlight = null;
+  renderHighlightsForAllPages();
+};
+
+const renderNotesList = (notes) => {
+  noteList.innerHTML = "";
+  if (!notes.length) {
+    noteList.innerHTML = "<div class='note-popover__note'>No notes yet.</div>";
+    return;
+  }
+  notes.forEach((note) => {
+    const item = document.createElement("div");
+    item.className = "note-popover__note";
+    item.textContent = note.noteText;
+    noteList.appendChild(item);
+  });
+};
+
+const positionPopover = (rect) => {
+  notePopover.classList.remove("hidden");
+  const margin = 12;
+  const { offsetWidth, offsetHeight } = notePopover;
+  const left = Math.min(rect.left, window.innerWidth - offsetWidth - margin);
+  const top = Math.min(rect.bottom + 8, window.innerHeight - offsetHeight - margin);
+  notePopover.style.left = `${Math.max(margin, left)}px`;
+  notePopover.style.top = `${Math.max(margin, top)}px`;
+};
+
+const showPopoverForHighlight = (highlight, rect) => {
+  renderNotesList(highlight.notes ?? []);
+  activeHighlightId = highlight.id;
+  pendingHighlight = null;
+  positionPopover(rect);
+};
+
+const showPopoverForSelection = (selection, rect) => {
+  renderNotesList([]);
+  activeHighlightId = null;
+  pendingHighlight = selection;
+  renderHighlightsForPage(selection.pageNumber);
+  positionPopover(rect);
+  suppressCloseOnce = true;
+  setTimeout(() => {
+    suppressCloseOnce = false;
+  }, 0);
 };
 
 const fetchPapers = async (query) => {
@@ -36,6 +108,14 @@ const fetchPapers = async (query) => {
   const response = await fetch(`/api/papers?${params.toString()}`);
   if (!response.ok) {
     throw new Error("Failed to load papers");
+  }
+  return response.json();
+};
+
+const fetchHighlights = async (paperId) => {
+  const response = await fetch(`/api/papers/${paperId}/highlights`);
+  if (!response.ok) {
+    return { items: [] };
   }
   return response.json();
 };
@@ -70,6 +150,8 @@ const selectPaper = async (paperId, cardEl) => {
     cardEl.classList.add("active");
   }
 
+  hidePopover();
+
   if (currentPaperId) {
     updateReadingPosition().catch(() => undefined);
   }
@@ -84,6 +166,10 @@ const selectPaper = async (paperId, cardEl) => {
   currentPaperId = data.paper.id;
   currentReadingPosition = data.readingPosition ?? null;
   lastSentPosition = null;
+  const highlightData = await fetchHighlights(paperId);
+  currentHighlights = new Map(
+    (highlightData.items ?? []).map((item) => [item.id, item]),
+  );
   await loadPdf(`/api/papers/${paperId}/file`);
   setStatus("");
 };
@@ -122,72 +208,215 @@ const getCurrentPosition = () => {
   };
 };
 
+const createPageContainer = (pageNumber) => {
+  const container = document.createElement("div");
+  container.className = "pdf-page";
+  container.dataset.pageNumber = String(pageNumber);
+
+  const canvas = document.createElement("canvas");
+  container.appendChild(canvas);
+
+  const textLayer = document.createElement("div");
+  textLayer.className = "text-layer textLayer";
+  container.appendChild(textLayer);
+
+  const highlightLayer = document.createElement("div");
+  highlightLayer.className = "highlight-layer";
+  container.appendChild(highlightLayer);
+
+  return { container, canvas, textLayer, highlightLayer };
+};
+
+const setPageSize = (container, viewport) => {
+  const cssWidth = viewport.width / deviceScale;
+  const cssHeight = viewport.height / deviceScale;
+  container.style.width = `${cssWidth}px`;
+  container.style.height = `${cssHeight}px`;
+};
+
+const ensureViewport = async (pdfRef, pageNumber) => {
+  if (pageViewportCache.has(pageNumber)) {
+    return pageViewportCache.get(pageNumber);
+  }
+  const page = await pdfRef.getPage(pageNumber);
+  const viewport = page.getViewport({ scale: currentScale * deviceScale });
+  pageViewportCache.set(pageNumber, viewport);
+  return viewport;
+};
+
+const renderPage = async (pdfRef, pageNumber, pageElements) => {
+  if (pdfRef !== currentPdf) return;
+  const state = pageRenderState.get(pageNumber);
+  if (state === "rendering" || state === "done") return;
+  pageRenderState.set(pageNumber, "rendering");
+  debugLog("renderPage start", { pageNumber });
+
+  const elements = pageElements.get(pageNumber);
+  if (!elements) return;
+
+  const page = await pdfRef.getPage(pageNumber);
+  const viewport =
+    pageViewportCache.get(pageNumber) ??
+    page.getViewport({ scale: currentScale * deviceScale });
+  pageViewportCache.set(pageNumber, viewport);
+  setPageSize(elements.container, viewport);
+
+  await renderPageContent(pdfRef, pageNumber, viewport, elements);
+  pageRenderState.set(pageNumber, "done");
+  debugLog("renderPage done", { pageNumber });
+};
+
+const renderHighlightsForPage = (pageNumber) => {
+  const pageEl = pagesContainer.querySelector(
+    `.pdf-page[data-page-number='${pageNumber}']`,
+  );
+  if (!pageEl) return;
+  const layer = pageEl.querySelector(".highlight-layer");
+  if (!layer) return;
+  layer.innerHTML = "";
+  const pageWidth = pageEl.clientWidth;
+  const pageHeight = pageEl.clientHeight;
+  if (!pageWidth || !pageHeight) return;
+
+  currentHighlights.forEach((highlight) => {
+    if (highlight.pageNumber !== pageNumber) return;
+    highlight.rects.forEach((rect) => {
+      const rectEl = document.createElement("div");
+      rectEl.className = "highlight-rect";
+      rectEl.style.left = `${rect.x * pageWidth}px`;
+      rectEl.style.top = `${rect.y * pageHeight}px`;
+      rectEl.style.width = `${rect.width * pageWidth}px`;
+      rectEl.style.height = `${rect.height * pageHeight}px`;
+      const highlightId = String(highlight.id);
+      rectEl.dataset.highlightId = highlightId;
+      rectEl.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const latest = currentHighlights.get(Number(highlightId));
+        if (latest) {
+          showPopoverForHighlight(latest, rectEl.getBoundingClientRect());
+        }
+      });
+      layer.appendChild(rectEl);
+    });
+  });
+
+  if (pendingHighlight && pendingHighlight.pageNumber === pageNumber) {
+    pendingHighlight.rects.forEach((rect) => {
+      const rectEl = document.createElement("div");
+      rectEl.className = "highlight-rect pending";
+      rectEl.style.left = `${rect.x * pageWidth}px`;
+      rectEl.style.top = `${rect.y * pageHeight}px`;
+      rectEl.style.width = `${rect.width * pageWidth}px`;
+      rectEl.style.height = `${rect.height * pageHeight}px`;
+      layer.appendChild(rectEl);
+    });
+  }
+};
+
+const renderHighlightsForAllPages = () => {
+  const pages = pagesContainer.querySelectorAll(".pdf-page");
+  pages.forEach((pageEl) => {
+    const pageNumber = Number(pageEl.dataset.pageNumber);
+    renderHighlightsForPage(pageNumber);
+  });
+};
+
+const renderTextLayer = async (page, textLayer, viewport) => {
+  const textContent = await page.getTextContent();
+  textLayer.innerHTML = "";
+  textLayer.style.width = `${viewport.width}px`;
+  textLayer.style.height = `${viewport.height}px`;
+  const task = pdfjsLib.renderTextLayer({
+    textContent,
+    container: textLayer,
+    viewport,
+    textDivs: [],
+  });
+  await (task.promise ?? task);
+};
+
+const renderPageContent = async (pdfRef, pageNumber, viewport, elements) => {
+  const { canvas, textLayer } = elements;
+  const context = canvas.getContext("2d");
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  const cssWidth = viewport.width / deviceScale;
+  const cssHeight = viewport.height / deviceScale;
+  canvas.style.width = `${cssWidth}px`;
+  canvas.style.height = `${cssHeight}px`;
+  elements.container.style.setProperty("--scale-factor", currentScale);
+  const page = await pdfRef.getPage(pageNumber);
+  await page.render({ canvasContext: context, viewport }).promise;
+  const textViewport = page.getViewport({ scale: currentScale });
+  await renderTextLayer(page, textLayer, textViewport);
+  renderHighlightsForPage(pageNumber);
+};
+
 const renderPdf = async (targetPageNumber) => {
   pagesContainer.innerHTML = "";
   const pdfRef = currentPdf;
   const pageCount = pdfRef.numPages;
   const targetPage = Math.min(Math.max(1, targetPageNumber), pageCount);
-  const viewports = new Map();
+  const pageElements = new Map();
+  pageRenderState = new Map();
+  pageViewportCache = new Map();
+  currentPageElements = pageElements;
 
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-    const container = document.createElement("div");
-    container.className = "pdf-page";
-    container.dataset.pageNumber = String(pageNumber);
-    pagesContainer.appendChild(container);
+    const elements = createPageContainer(pageNumber);
+    pageElements.set(pageNumber, elements);
+    pagesContainer.appendChild(elements.container);
   }
 
-  for (let pageNumber = 1; pageNumber <= targetPage; pageNumber += 1) {
-    const page = await pdfRef.getPage(pageNumber);
-    const viewport = page.getViewport({ scale: currentScale });
-    viewports.set(pageNumber, viewport);
-    const container = pagesContainer.querySelector(
-      `.pdf-page[data-page-number='${pageNumber}']`,
-    );
-    if (container) {
-      container.style.width = `${viewport.width}px`;
-      container.style.height = `${viewport.height}px`;
-    }
-    if (pageNumber === targetPage) {
-      const canvas = document.createElement("canvas");
-      const context = canvas.getContext("2d");
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      if (container) {
-        container.appendChild(canvas);
-      }
-      await page.render({ canvasContext: context, viewport }).promise;
-    }
+  const targetViewport = await ensureViewport(pdfRef, targetPage);
+  const targetElements = pageElements.get(targetPage);
+  if (targetElements) {
+    setPageSize(targetElements.container, targetViewport);
+    await renderPageContent(pdfRef, targetPage, targetViewport, targetElements);
+    pageRenderState.set(targetPage, "done");
+    debugLog("renderPdf target rendered", { targetPage, pageCount });
   }
 
   restoreReadingPosition();
+  renderHighlightsForPage(targetPage);
 
   setTimeout(() => {
-    renderRemainingPages(pdfRef, pageCount, viewports, targetPage);
+    primePageSizes(pdfRef, pageCount, pageElements);
+    renderVisiblePages(pdfRef, pageCount, pageElements);
   }, 0);
 };
 
-const renderRemainingPages = async (pdfRef, pageCount, viewports, targetPage) => {
-  if (pdfRef !== currentPdf) return;
+const primePageSizes = async (pdfRef, pageCount, pageElements) => {
+  debugLog("primePageSizes start", { pageCount });
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-    if (pageNumber === targetPage) continue;
-    const container = pagesContainer.querySelector(
-      `.pdf-page[data-page-number='${pageNumber}']`,
-    );
-    if (!container) continue;
-    if (container.querySelector("canvas")) continue;
+    if (pdfRef !== currentPdf) return;
+    const elements = pageElements.get(pageNumber);
+    if (!elements) continue;
+    if (pageViewportCache.has(pageNumber)) continue;
+    const viewport = await ensureViewport(pdfRef, pageNumber);
+    setPageSize(elements.container, viewport);
+  }
+  debugLog("primePageSizes done");
+  renderVisiblePages(pdfRef, pageCount, pageElements);
+};
 
-    const page = await pdfRef.getPage(pageNumber);
-    const viewport = viewports.get(pageNumber) ?? page.getViewport({ scale: currentScale });
-    viewports.set(pageNumber, viewport);
-    container.style.width = `${viewport.width}px`;
-    container.style.height = `${viewport.height}px`;
+const renderVisiblePages = (pdfRef, pageCount, pageElements) => {
+  if (pdfRef !== currentPdf) return;
+  const scrollTop = viewer.scrollTop;
+  const viewportHeight = viewer.clientHeight;
+  const buffer = viewportHeight * 1.5;
+  const minY = Math.max(0, scrollTop - buffer);
+  const maxY = scrollTop + viewportHeight + buffer;
+  debugLog("renderVisiblePages", { scrollTop, viewportHeight, minY, maxY });
 
-    const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d");
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    container.appendChild(canvas);
-    await page.render({ canvasContext: context, viewport }).promise;
+  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+    const elements = pageElements.get(pageNumber);
+    if (!elements) continue;
+    const top = elements.container.offsetTop;
+    const height = elements.container.clientHeight;
+    if (!height) continue;
+    if (top + height < minY || top > maxY) continue;
+    renderPage(pdfRef, pageNumber, pageElements).catch(() => undefined);
   }
 };
 
@@ -201,6 +430,87 @@ const restoreReadingPosition = () => {
   const pageTop = pageEl.offsetTop;
   const pageHeight = pageEl.clientHeight;
   viewer.scrollTop = pageTop + pageHeight * scrollY;
+};
+
+const getSelectionData = () => {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const startNode =
+    range.startContainer.nodeType === Node.TEXT_NODE
+      ? range.startContainer.parentElement
+      : range.startContainer;
+  const endNode =
+    range.endContainer.nodeType === Node.TEXT_NODE
+      ? range.endContainer.parentElement
+      : range.endContainer;
+  if (!startNode || !endNode) return null;
+  if (!startNode.closest(".text-layer")) return null;
+  const pageEl = startNode.closest(".pdf-page");
+  if (!pageEl || endNode.closest(".pdf-page") !== pageEl) return null;
+  const pageRect = pageEl.getBoundingClientRect();
+  const rects = Array.from(range.getClientRects())
+    .filter((rect) => rect.width > 1 && rect.height > 1)
+    .map((rect) => {
+      const x = (rect.left - pageRect.left) / pageRect.width;
+      const y = (rect.top - pageRect.top) / pageRect.height;
+      const width = rect.width / pageRect.width;
+      const height = rect.height / pageRect.height;
+      return {
+        x: Math.max(0, Math.min(1, x)),
+        y: Math.max(0, Math.min(1, y)),
+        width: Math.max(0, Math.min(1, width)),
+        height: Math.max(0, Math.min(1, height)),
+      };
+    })
+    .filter((rect) => rect.width > 0 && rect.height > 0);
+  if (!rects.length) return null;
+  const anchorRect = range.getBoundingClientRect();
+  return {
+    pageNumber: Number(pageEl.dataset.pageNumber),
+    rects,
+    anchorRect: anchorRect.width ? anchorRect : pageRect,
+  };
+};
+
+const createHighlight = async (selection, noteText) => {
+  if (!currentPaperId) return;
+  const response = await fetch(`/api/papers/${currentPaperId}/highlights`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      pageNumber: selection.pageNumber,
+      rects: selection.rects,
+      noteText,
+    }),
+  });
+  if (!response.ok) {
+    setStatus("Unable to save highlight.");
+    return;
+  }
+  const data = await response.json();
+  const highlight = data.highlight;
+  currentHighlights.set(highlight.id, highlight);
+  pendingHighlight = null;
+  activeHighlightId = highlight.id;
+  renderHighlightsForPage(highlight.pageNumber);
+  showPopoverForHighlight(highlight, selection.anchorRect);
+};
+
+const addNoteToHighlight = async (highlightId, noteText) => {
+  const response = await fetch(`/api/highlights/${highlightId}/notes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ noteText }),
+  });
+  if (!response.ok) {
+    setStatus("Unable to save note.");
+    return;
+  }
+  const data = await response.json();
+  const highlight = data.highlight;
+  currentHighlights.set(highlight.id, highlight);
+  renderNotesList(highlight.notes ?? []);
 };
 
 const updateReadingPosition = async () => {
@@ -231,6 +541,46 @@ viewer.addEventListener("scroll", () => {
   debounceUpdate(() => {
     updateReadingPosition().catch(() => undefined);
   }, 600);
+  if (scrollRenderTimer) {
+    cancelAnimationFrame(scrollRenderTimer);
+  }
+  scrollRenderTimer = requestAnimationFrame(() => {
+    if (!currentPdf || !currentPageElements) return;
+    renderVisiblePages(currentPdf, currentPdf.numPages, currentPageElements);
+  });
+});
+
+viewer.addEventListener("mouseup", () => {
+  const selection = getSelectionData();
+  if (!selection) return;
+  createHighlight(selection, "").catch(() => {
+    showPopoverForSelection(selection, selection.anchorRect);
+  });
+  window.getSelection().removeAllRanges();
+});
+
+noteSave.addEventListener("click", async () => {
+  const noteText = noteInput.value.trim();
+  if (!noteText) return;
+  if (pendingHighlight) {
+    await createHighlight(pendingHighlight, noteText);
+  } else if (activeHighlightId) {
+    await addNoteToHighlight(activeHighlightId, noteText);
+  }
+  noteInput.value = "";
+});
+
+noteClose.addEventListener("click", () => {
+  hidePopover();
+});
+
+document.addEventListener("click", (event) => {
+  if (notePopover.classList.contains("hidden")) return;
+  if (suppressCloseOnce) return;
+  if (notePopover.contains(event.target)) return;
+  if (event.target.closest(".highlight-rect")) return;
+  if (pendingHighlight && event.target.closest(".text-layer")) return;
+  hidePopover();
 });
 
 window.addEventListener("beforeunload", () => {

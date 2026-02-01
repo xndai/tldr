@@ -29,6 +29,27 @@ const parseAuthors = (raw: string | undefined): string[] => {
     .filter(Boolean);
 };
 
+const isValidRect = (rect: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}): boolean => {
+  return (
+    rect &&
+    Number.isFinite(rect.x) &&
+    Number.isFinite(rect.y) &&
+    Number.isFinite(rect.width) &&
+    Number.isFinite(rect.height) &&
+    rect.x >= 0 &&
+    rect.y >= 0 &&
+    rect.width >= 0 &&
+    rect.height >= 0 &&
+    rect.x + rect.width <= 1 &&
+    rect.y + rect.height <= 1
+  );
+};
+
 export const registerPapersRoutes = (
   app: FastifyInstance,
   repo: PapersRepository,
@@ -86,8 +107,27 @@ export const registerPapersRoutes = (
 
     const buffer = await fs.promises.readFile(resolvedPath);
     const pdf = await pdfParse(buffer);
-    const title = pdf.info?.Title?.toString().trim() || path.basename(pdfPath);
-    const authors = parseAuthors(pdf.info?.Author?.toString());
+    const metadata = pdf.metadata?.metadata;
+    const metadataTitle =
+      (typeof metadata?.get === "function" && metadata.get("dc:title")) ||
+      (typeof metadata?.get === "function" && metadata.get("title"));
+    const rawTitle =
+      pdf.info?.Title?.toString() ||
+      (metadataTitle ? metadataTitle.toString() : "") ||
+      "";
+    const title =
+      rawTitle.trim() ||
+      pdf.text
+        ?.split("\n")
+        .map((line) => line.trim())
+        .find((line) => line.length > 4) ||
+      path.basename(pdfPath, path.extname(pdfPath));
+
+    const metadataAuthor =
+      (typeof metadata?.get === "function" && metadata.get("dc:creator")) || "";
+    const authors = parseAuthors(
+      `${pdf.info?.Author ?? ""} ${metadataAuthor ?? ""}`.trim(),
+    );
     const paper = await repo.createPaper({
       title,
       authors,
@@ -95,6 +135,58 @@ export const registerPapersRoutes = (
       pdfPath,
     });
     return reply.code(201).send({ paper });
+  });
+
+  app.get("/api/papers/:paperId/highlights", async (request, reply) => {
+    const { paperId } = request.params as { paperId: string };
+    const id = parsePaperId(paperId);
+    const items = await repo.listHighlights(id);
+    return reply.send({ items });
+  });
+
+  app.post("/api/papers/:paperId/highlights", async (request, reply) => {
+    const { paperId } = request.params as { paperId: string };
+    const id = parsePaperId(paperId);
+    const body = request.body as {
+      pageNumber?: number;
+      rects?: Array<{ x: number; y: number; width: number; height: number }>;
+      noteText?: string;
+    };
+    if (!body?.pageNumber || body.pageNumber < 1) {
+      return reply.code(400).send({ message: "Invalid pageNumber" });
+    }
+    if (!body.rects?.length || !body.rects.every(isValidRect)) {
+      return reply.code(400).send({ message: "Invalid rects" });
+    }
+
+    const highlight = await repo.createHighlight({
+      paperId: id,
+      pageNumber: body.pageNumber,
+      rects: body.rects,
+      noteText: body.noteText?.trim(),
+    });
+    return reply.code(201).send({ highlight });
+  });
+
+  app.post("/api/highlights/:highlightId/notes", async (request, reply) => {
+    const { highlightId } = request.params as { highlightId: string };
+    const body = request.body as { noteText?: string };
+    const id = Number(highlightId);
+    if (!Number.isFinite(id)) {
+      return reply.code(400).send({ message: "Invalid highlightId" });
+    }
+    if (!body?.noteText?.trim()) {
+      return reply.code(400).send({ message: "Missing noteText" });
+    }
+
+    const highlight = await repo.addHighlightNote({
+      highlightId: id,
+      noteText: body.noteText.trim(),
+    });
+    if (!highlight) {
+      return reply.code(404).send({ message: "Highlight not found" });
+    }
+    return reply.code(201).send({ highlight });
   });
 
   app.get("/api/papers/:paperId/file", async (request, reply) => {
