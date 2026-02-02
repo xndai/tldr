@@ -189,6 +189,19 @@ export const registerPapersRoutes = (
     return reply.code(201).send({ highlight });
   });
 
+  app.get("/api/highlights/:highlightId", async (request, reply) => {
+    const { highlightId } = request.params as { highlightId: string };
+    const id = Number(highlightId);
+    if (!Number.isFinite(id)) {
+      return reply.code(400).send({ message: "Invalid highlightId" });
+    }
+    const highlight = await repo.getHighlight(id);
+    if (!highlight) {
+      return reply.code(404).send({ message: "Highlight not found" });
+    }
+    return reply.send({ highlight });
+  });
+
   app.get("/api/papers/:paperId/file", async (request, reply) => {
     const { paperId } = request.params as { paperId: string };
     const id = parsePaperId(paperId);

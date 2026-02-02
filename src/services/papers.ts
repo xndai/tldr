@@ -51,6 +51,10 @@ export interface ListHighlightsResponse {
   items: PaperHighlight[];
 }
 
+export interface GetHighlightResponse {
+  highlight: PaperHighlight;
+}
+
 export interface PapersService {
   listPapers(query?: PaperSearchQuery): Promise<ListPapersResponse>;
   getPaper(paperId: PaperId): Promise<GetPaperResponse>;
@@ -60,6 +64,7 @@ export interface PapersService {
     paperId: PaperId,
     request: CreateHighlightRequest,
   ): Promise<CreateHighlightResponse>;
+  getHighlight(highlightId: number): Promise<GetHighlightResponse>;
   addHighlightNote(
     highlightId: number,
     request: AddHighlightNoteRequest,
@@ -78,6 +83,7 @@ export const PapersApiRoutes = {
   create: "POST /api/papers",
   listHighlights: "GET /api/papers/:paperId/highlights",
   createHighlight: "POST /api/papers/:paperId/highlights",
+  getHighlight: "GET /api/highlights/:highlightId",
   addHighlightNote: "POST /api/highlights/:highlightId/notes",
   updateReadingPosition: "PUT /api/papers/:paperId/reading-position",
 } as const;

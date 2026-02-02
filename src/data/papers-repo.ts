@@ -18,6 +18,7 @@ export interface PapersRepository {
   listHighlights(paperId: PaperId): Promise<PaperHighlight[]>;
   createHighlight(input: CreateHighlightInput): Promise<PaperHighlight>;
   addHighlightNote(input: AddHighlightNoteInput): Promise<PaperHighlight | null>;
+  getHighlight(highlightId: number): Promise<PaperHighlight | null>;
 }
 
 export interface CreatePaperInput {
@@ -197,6 +198,19 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
       highlight.notes = [note, ...highlight.notes];
       highlights.set(highlight.id, highlight);
       return highlight;
+    },
+
+    async getHighlight(highlightId: number): Promise<PaperHighlight | null> {
+      const highlight = highlights.get(highlightId);
+      if (!highlight) return null;
+      return {
+        ...highlight,
+        notes: [...highlight.notes].sort((a, b) => {
+          const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+          const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+          return bTime - aTime;
+        }),
+      };
     },
   };
 };

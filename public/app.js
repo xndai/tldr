@@ -291,10 +291,7 @@ const renderHighlightsForPage = (pageNumber) => {
       rectEl.dataset.highlightId = highlightId;
       rectEl.addEventListener("click", (event) => {
         event.stopPropagation();
-        const latest = currentHighlights.get(Number(highlightId));
-        if (latest) {
-          showPopoverForHighlight(latest, rectEl.getBoundingClientRect());
-        }
+        fetchHighlight(Number(highlightId), rectEl.getBoundingClientRect());
       });
       layer.appendChild(rectEl);
     });
@@ -311,6 +308,21 @@ const renderHighlightsForPage = (pageNumber) => {
       layer.appendChild(rectEl);
     });
   }
+};
+
+const fetchHighlight = async (highlightId, rect) => {
+  const response = await fetch(`/api/highlights/${highlightId}`);
+  if (!response.ok) {
+    const fallback = currentHighlights.get(highlightId);
+    if (fallback) {
+      showPopoverForHighlight(fallback, rect);
+    }
+    return;
+  }
+  const data = await response.json();
+  const highlight = data.highlight;
+  currentHighlights.set(highlight.id, highlight);
+  showPopoverForHighlight(highlight, rect);
 };
 
 const renderHighlightsForAllPages = () => {

@@ -197,7 +197,7 @@ body {
 }
 
 .highlight-layer {
-  z-index: 1;
+  z-index: 4;
   pointer-events: none;
 }
 

@@ -363,5 +363,47 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         })),
       };
     },
+
+    async getHighlight(highlightId: number): Promise<PaperHighlight | null> {
+      const highlightRow = db
+        .prepare(
+          `SELECT id, paper_id, page_number, rects_json, created_at FROM paper_highlights WHERE id = ?`,
+        )
+        .get(highlightId) as
+        | {
+            id: number;
+            paper_id: number;
+            page_number: number;
+            rects_json: string;
+            created_at: IsoTimestamp | null;
+          }
+        | undefined;
+      if (!highlightRow) return null;
+
+      const notes = db
+        .prepare(
+          `SELECT id, highlight_id, note_text, created_at FROM highlight_notes WHERE highlight_id = ? ORDER BY created_at DESC`,
+        )
+        .all(highlightId) as Array<{
+        id: number;
+        highlight_id: number;
+        note_text: string;
+        created_at: IsoTimestamp | null;
+      }>;
+
+      return {
+        id: highlightRow.id,
+        paperId: highlightRow.paper_id,
+        pageNumber: highlightRow.page_number,
+        rects: parseRects(highlightRow.rects_json),
+        createdAt: highlightRow.created_at ?? undefined,
+        notes: notes.map((note) => ({
+          id: note.id,
+          highlightId: note.highlight_id,
+          noteText: note.note_text,
+          createdAt: note.created_at ?? undefined,
+        })),
+      };
+    },
   };
 };
