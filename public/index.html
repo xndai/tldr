@@ -19,10 +19,13 @@
           <span class="brand__label">TLDR</span>
           <span class="brand__sub">papers</span>
         </div>
-        <label class="search" for="search">
-          <span class="search__icon">⌕</span>
-          <input id="search" type="text" placeholder="Search title, author, or filename" />
-        </label>
+        <div class="search-row">
+          <label class="search" for="search">
+            <span class="search__icon">⌕</span>
+            <input id="search" type="text" placeholder="Search title, author, or filename" />
+          </label>
+          <button id="add-paper" class="toolbar__btn" type="button">+</button>
+        </div>
         <div id="paper-list" class="paper-list"></div>
         <div class="status" id="status"></div>
       </aside>
@@ -45,6 +48,24 @@
       <div class="note-popover__actions">
         <button id="note-save" type="button">Save</button>
         <button id="note-delete" type="button" class="danger">Delete</button>
+      </div>
+    </div>
+
+    <div id="add-modal" class="confirm-modal hidden">
+      <div class="confirm-modal__content">
+        <div class="confirm-modal__title">Import a new paper from URL</div>
+        <div class="confirm-modal__body">
+          <input
+            id="add-url"
+            class="note-popover__input"
+            type="url"
+            placeholder="https://example.com/paper.pdf"
+          />
+        </div>
+        <div class="confirm-modal__actions">
+          <button id="add-confirm" type="button" class="success">Add</button>
+          <button id="add-cancel" type="button" class="ghost">Cancel</button>
+        </div>
       </div>
     </div>
 
