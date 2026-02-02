@@ -621,11 +621,14 @@ noteSave.addEventListener("click", async () => {
 
 noteDelete.addEventListener("click", async () => {
   if (!activeHighlightId) return;
+  notePopover.classList.add("hidden");
   openConfirmModal(activeHighlightId);
 });
 
 confirmCancel.addEventListener("click", () => {
   closeConfirmModal();
+  notePopover.classList.remove("hidden");
+  noteInput.focus();
 });
 
 confirmDelete.addEventListener("click", async () => {
@@ -636,6 +639,7 @@ confirmDelete.addEventListener("click", async () => {
   if (!response.ok) {
     setStatus("Unable to delete highlight.");
     closeConfirmModal();
+    notePopover.classList.remove("hidden");
     return;
   }
   currentHighlights.delete(pendingDeleteId);
