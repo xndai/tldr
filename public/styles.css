@@ -257,6 +257,13 @@ body {
   box-sizing: border-box;
 }
 
+.note-popover__author {
+  font-style: italic;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
 .note-popover__input {
   min-height: 80px;
   border-radius: 10px;

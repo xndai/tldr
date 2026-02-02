@@ -13,6 +13,7 @@ const noteList = document.getElementById("note-list");
 const noteInput = document.getElementById("note-input");
 const noteSave = document.getElementById("note-save");
 const noteDelete = document.getElementById("note-delete");
+const defaultUserName = window.TLDR_USER_NAME || "user1";
 const confirmModal = document.getElementById("confirm-modal");
 const confirmCancel = document.getElementById("confirm-cancel");
 const confirmDelete = document.getElementById("confirm-delete");
@@ -87,10 +88,13 @@ const renderNotesList = (notes) => {
   sortedNotes.forEach((note) => {
     const item = document.createElement("div");
     item.className = "note-popover__note";
-    const dateLabel = note.createdAt
-      ? new Date(note.createdAt).toLocaleDateString()
-      : "Unknown date";
-    item.textContent = `[${dateLabel}] ${note.noteText}`;
+    const author = document.createElement("div");
+    author.className = "note-popover__author";
+    author.textContent = defaultUserName;
+    const body = document.createElement("div");
+    body.textContent = note.noteText;
+    item.appendChild(author);
+    item.appendChild(body);
     noteList.appendChild(item);
   });
 };
@@ -203,8 +207,10 @@ const selectPaper = async (paperId, cardEl) => {
   currentHighlights = new Map(
     (highlightData.items ?? []).map((item) => [item.id, item]),
   );
-  await loadPdf(`/api/papers/${paperId}/file`);
-  setStatus("");
+  setStatus("Loading PDF...");
+  loadPdf(`/api/papers/${paperId}/file`)
+    .then(() => setStatus(""))
+    .catch(() => setStatus("Failed to load PDF."));
 };
 
 const loadPdf = async (url) => {

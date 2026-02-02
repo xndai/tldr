@@ -236,13 +236,19 @@ export const registerPapersRoutes = (
 
     const range = request.headers.range;
     if (range) {
-      const match = /bytes=(\\d+)-(\\d+)?/.exec(range);
+      const match = /bytes=(\d+)-(\d+)?/.exec(range);
       if (!match) {
         return reply.code(416).send();
       }
       const start = Number(match[1]);
-      const end = match[2] ? Number(match[2]) : stat.size - 1;
-      if (start >= stat.size || end >= stat.size || start > end) {
+      let end = match[2] ? Number(match[2]) : stat.size - 1;
+      if (start >= stat.size) {
+        return reply.code(416).send();
+      }
+      if (!Number.isFinite(end) || end >= stat.size) {
+        end = stat.size - 1;
+      }
+      if (start > end) {
         return reply.code(416).send();
       }
       reply
@@ -256,6 +262,7 @@ export const registerPapersRoutes = (
 
     reply
       .header("Content-Length", stat.size)
+      .header("Accept-Ranges", "bytes")
       .type("application/pdf");
     return reply.send(fs.createReadStream(resolvedPath));
   });
