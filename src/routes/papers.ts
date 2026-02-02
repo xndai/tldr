@@ -1,6 +1,8 @@
 import { FastifyInstance } from "fastify";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import pdfParse from "pdf-parse";
 import { PapersRepository } from "../data/papers-repo.js";
 import {
@@ -27,6 +29,37 @@ const parseAuthors = (raw: string | undefined): string[] => {
     .split(/,|;|and/gi)
     .map((value) => value.trim())
     .filter(Boolean);
+};
+
+const extractPaperMetadata = async (buffer: Buffer, pdfPath: string) => {
+  const pdf = await pdfParse(buffer);
+  const metadata = pdf.metadata?.metadata;
+  const metadataTitle =
+    (typeof metadata?.get === "function" && metadata.get("dc:title")) ||
+    (typeof metadata?.get === "function" && metadata.get("title"));
+  const rawTitle =
+    pdf.info?.Title?.toString() ||
+    (metadataTitle ? metadataTitle.toString() : "") ||
+    "";
+  const title =
+    rawTitle.trim() ||
+    pdf.text
+      ?.split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.length > 4) ||
+    path.basename(pdfPath, path.extname(pdfPath));
+
+  const metadataAuthor =
+    (typeof metadata?.get === "function" && metadata.get("dc:creator")) || "";
+  const authors = parseAuthors(
+    `${pdf.info?.Author ?? ""} ${metadataAuthor ?? ""}`.trim(),
+  );
+
+  return {
+    title,
+    authors,
+    pageCount: pdf.numpages,
+  };
 };
 
 const isValidRect = (rect: {
@@ -106,34 +139,81 @@ export const registerPapersRoutes = (
     }
 
     const buffer = await fs.promises.readFile(resolvedPath);
-    const pdf = await pdfParse(buffer);
-    const metadata = pdf.metadata?.metadata;
-    const metadataTitle =
-      (typeof metadata?.get === "function" && metadata.get("dc:title")) ||
-      (typeof metadata?.get === "function" && metadata.get("title"));
-    const rawTitle =
-      pdf.info?.Title?.toString() ||
-      (metadataTitle ? metadataTitle.toString() : "") ||
-      "";
-    const title =
-      rawTitle.trim() ||
-      pdf.text
-        ?.split("\n")
-        .map((line) => line.trim())
-        .find((line) => line.length > 4) ||
-      path.basename(pdfPath, path.extname(pdfPath));
-
-    const metadataAuthor =
-      (typeof metadata?.get === "function" && metadata.get("dc:creator")) || "";
-    const authors = parseAuthors(
-      `${pdf.info?.Author ?? ""} ${metadataAuthor ?? ""}`.trim(),
+    const { title, authors, pageCount } = await extractPaperMetadata(
+      buffer,
+      pdfPath,
     );
     const paper = await repo.createPaper({
       title,
       authors,
-      pageCount: pdf.numpages,
+      pageCount,
       pdfPath,
     });
+    return reply.code(201).send({ paper });
+  });
+
+  app.post("/api/papers/import", async (request, reply) => {
+    const body = request.body as { url?: string };
+    const urlText = body.url?.trim();
+    if (!urlText) {
+      return reply.code(400).send({ message: "Missing url" });
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(urlText);
+    } catch {
+      return reply.code(400).send({ message: "Invalid url" });
+    }
+
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+      return reply.code(400).send({ message: "Unsupported url protocol" });
+    }
+
+    const root = path.resolve(options.papersRoot);
+    const baseName = path.basename(parsedUrl.pathname) || "document.pdf";
+    const withExt = baseName.toLowerCase().endsWith(".pdf")
+      ? baseName
+      : `${baseName}.pdf`;
+    let targetName = withExt;
+    let targetPath = path.resolve(root, targetName);
+    if (fs.existsSync(targetPath)) {
+      const stem = path.basename(withExt, path.extname(withExt));
+      const suffix = Date.now().toString();
+      targetName = `${stem}-${suffix}.pdf`;
+      targetPath = path.resolve(root, targetName);
+    }
+    if (!targetPath.startsWith(root + path.sep)) {
+      return reply.code(400).send({ message: "Invalid storage path" });
+    }
+
+    const response = await fetch(parsedUrl.toString());
+    if (!response.ok || !response.body) {
+      return reply
+        .code(400)
+        .send({ message: `Failed to download (${response.status})` });
+    }
+
+    await fs.promises.mkdir(root, { recursive: true });
+    const nodeStream = Readable.fromWeb(
+      response.body as unknown as import("stream/web").ReadableStream,
+    );
+    const fileStream = fs.createWriteStream(targetPath);
+    await pipeline(nodeStream, fileStream);
+
+    const buffer = await fs.promises.readFile(targetPath);
+    const { title, authors, pageCount } = await extractPaperMetadata(
+      buffer,
+      targetName,
+    );
+
+    const paper = await repo.createPaper({
+      title,
+      authors,
+      pageCount,
+      pdfPath: targetName,
+    });
+
     return reply.code(201).send({ paper });
   });
 
@@ -256,6 +336,7 @@ export const registerPapersRoutes = (
         .header("Content-Range", `bytes ${start}-${end}/${stat.size}`)
         .header("Accept-Ranges", "bytes")
         .header("Content-Length", end - start + 1)
+        .header("Cache-Control", "public, max-age=31536000, immutable")
         .type("application/pdf");
       return reply.send(fs.createReadStream(resolvedPath, { start, end }));
     }
@@ -263,6 +344,7 @@ export const registerPapersRoutes = (
     reply
       .header("Content-Length", stat.size)
       .header("Accept-Ranges", "bytes")
+      .header("Cache-Control", "public, max-age=31536000, immutable")
       .type("application/pdf");
     return reply.send(fs.createReadStream(resolvedPath));
   });

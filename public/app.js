@@ -17,6 +17,11 @@ const defaultUserName = window.TLDR_USER_NAME || "user1";
 const confirmModal = document.getElementById("confirm-modal");
 const confirmCancel = document.getElementById("confirm-cancel");
 const confirmDelete = document.getElementById("confirm-delete");
+const addModal = document.getElementById("add-modal");
+const addButton = document.getElementById("add-paper");
+const addUrlInput = document.getElementById("add-url");
+const addCancel = document.getElementById("add-cancel");
+const addConfirm = document.getElementById("add-confirm");
 let pendingDeleteId = null;
 
 const currentScale = 1.8;
@@ -72,6 +77,16 @@ const openConfirmModal = (highlightId) => {
 const closeConfirmModal = () => {
   pendingDeleteId = null;
   confirmModal.classList.add("hidden");
+};
+
+const openAddModal = () => {
+  addModal.classList.remove("hidden");
+  addUrlInput.value = "";
+  addUrlInput.focus();
+};
+
+const closeAddModal = () => {
+  addModal.classList.add("hidden");
 };
 
 const renderNotesList = (notes) => {
@@ -661,6 +676,48 @@ confirmDelete.addEventListener("click", async () => {
 confirmModal.addEventListener("click", (event) => {
   if (event.target === confirmModal) {
     closeConfirmModal();
+  }
+});
+
+addButton.addEventListener("click", () => {
+  openAddModal();
+});
+
+addCancel.addEventListener("click", () => {
+  closeAddModal();
+});
+
+addModal.addEventListener("click", (event) => {
+  if (event.target === addModal) {
+    closeAddModal();
+  }
+});
+
+addConfirm.addEventListener("click", async () => {
+  const url = addUrlInput.value.trim();
+  if (!url) {
+    closeAddModal();
+    return;
+  }
+  addConfirm.disabled = true;
+  try {
+    const response = await fetch("/api/papers/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    if (!response.ok) {
+      setStatus("Failed to add paper.");
+      return;
+    }
+    const currentList = await fetchPapers(searchInput.value.trim());
+    renderList(currentList.items || []);
+    setStatus("");
+    closeAddModal();
+  } catch {
+    setStatus("Failed to add paper.");
+  } finally {
+    addConfirm.disabled = false;
   }
 });
 
