@@ -203,14 +203,15 @@ body {
 
 .highlight-rect {
   position: absolute;
-  background: rgba(255, 219, 88, 0.7);
+  background: rgba(255, 219, 88, 0.35);
   border-radius: 4px;
   pointer-events: auto;
   cursor: pointer;
+  mix-blend-mode: multiply;
 }
 
 .highlight-rect.pending {
-  background: rgba(255, 219, 88, 0.45);
+  background: rgba(255, 219, 88, 0.25);
 }
 
 .note-popover {

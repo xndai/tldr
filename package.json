@@ -6,7 +6,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
-    "reindex:metadata": "tsx scripts/reindex-metadata.ts"
+    "reindex:metadata": "tsx scripts/reindex-metadata.ts",
+    "notes:clear": "tsx scripts/clear-notes.ts"
   },
   "dependencies": {
     "@fastify/static": "^7.0.4",
