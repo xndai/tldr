@@ -215,7 +215,12 @@ const selectPaper = async (paperId, cardEl) => {
 
 const loadPdf = async (url) => {
   pagesContainer.innerHTML = "";
-  currentPdf = await pdfjsLib.getDocument(url).promise;
+  currentPdf = await pdfjsLib
+    .getDocument({
+      url,
+      rangeChunkSize: 255 * 1024,
+    })
+    .promise;
   const targetPage = currentReadingPosition?.pageNumber ?? 1;
   await renderPdf(targetPage);
 };
