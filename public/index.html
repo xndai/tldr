@@ -43,8 +43,21 @@
         placeholder="Write a note..."
       ></textarea>
       <div class="note-popover__actions">
-        <button id="note-save" type="button">Save note</button>
-        <button id="note-close" type="button" class="ghost">Close</button>
+        <button id="note-save" type="button">Save</button>
+        <button id="note-delete" type="button" class="danger">Delete</button>
+      </div>
+    </div>
+
+    <div id="confirm-modal" class="confirm-modal hidden">
+      <div class="confirm-modal__content">
+        <div class="confirm-modal__title">Delete highlight?</div>
+        <div class="confirm-modal__body">
+          This will remove the highlight and all of its notes.
+        </div>
+        <div class="confirm-modal__actions">
+          <button id="confirm-cancel" type="button" class="ghost">Cancel</button>
+          <button id="confirm-delete" type="button" class="danger">Delete</button>
+        </div>
       </div>
     </div>
 

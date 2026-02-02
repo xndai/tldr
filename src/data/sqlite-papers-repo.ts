@@ -405,5 +405,12 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         })),
       };
     },
+
+    async deleteHighlight(highlightId: number): Promise<boolean> {
+      const info = db
+        .prepare("DELETE FROM paper_highlights WHERE id = ?")
+        .run(highlightId);
+      return info.changes > 0;
+    },
   };
 };

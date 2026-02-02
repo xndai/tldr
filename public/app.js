@@ -12,7 +12,11 @@ const notePopover = document.getElementById("note-popover");
 const noteList = document.getElementById("note-list");
 const noteInput = document.getElementById("note-input");
 const noteSave = document.getElementById("note-save");
-const noteClose = document.getElementById("note-close");
+const noteDelete = document.getElementById("note-delete");
+const confirmModal = document.getElementById("confirm-modal");
+const confirmCancel = document.getElementById("confirm-cancel");
+const confirmDelete = document.getElementById("confirm-delete");
+let pendingDeleteId = null;
 
 const currentScale = 1.8;
 const deviceScale = window.devicePixelRatio || 1;
@@ -53,7 +57,20 @@ const hidePopover = () => {
   noteInput.value = "";
   activeHighlightId = null;
   pendingHighlight = null;
+  if (noteDelete) {
+    noteDelete.disabled = true;
+  }
   renderHighlightsForAllPages();
+};
+
+const openConfirmModal = (highlightId) => {
+  pendingDeleteId = highlightId;
+  confirmModal.classList.remove("hidden");
+};
+
+const closeConfirmModal = () => {
+  pendingDeleteId = null;
+  confirmModal.classList.add("hidden");
 };
 
 const renderNotesList = (notes) => {
@@ -62,10 +79,18 @@ const renderNotesList = (notes) => {
     noteList.innerHTML = "<div class='note-popover__note'>No notes yet.</div>";
     return;
   }
-  notes.forEach((note) => {
+  const sortedNotes = [...notes].sort((a, b) => {
+    const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+    const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+    return aTime - bTime;
+  });
+  sortedNotes.forEach((note) => {
     const item = document.createElement("div");
     item.className = "note-popover__note";
-    item.textContent = note.noteText;
+    const dateLabel = note.createdAt
+      ? new Date(note.createdAt).toLocaleDateString()
+      : "Unknown date";
+    item.textContent = `[${dateLabel}] ${note.noteText}`;
     noteList.appendChild(item);
   });
 };
@@ -85,6 +110,10 @@ const showPopoverForHighlight = (highlight, rect) => {
   activeHighlightId = highlight.id;
   pendingHighlight = null;
   positionPopover(rect);
+  if (noteDelete) {
+    noteDelete.disabled = false;
+  }
+  noteInput.focus();
 };
 
 const showPopoverForSelection = (selection, rect) => {
@@ -93,6 +122,10 @@ const showPopoverForSelection = (selection, rect) => {
   pendingHighlight = selection;
   renderHighlightsForPage(selection.pageNumber);
   positionPopover(rect);
+  if (noteDelete) {
+    noteDelete.disabled = true;
+  }
+  noteInput.focus();
   suppressCloseOnce = true;
   setTimeout(() => {
     suppressCloseOnce = false;
@@ -573,17 +606,47 @@ viewer.addEventListener("mouseup", () => {
 
 noteSave.addEventListener("click", async () => {
   const noteText = noteInput.value.trim();
-  if (!noteText) return;
+  if (!noteText) {
+    hidePopover();
+    return;
+  }
   if (pendingHighlight) {
     await createHighlight(pendingHighlight, noteText);
   } else if (activeHighlightId) {
     await addNoteToHighlight(activeHighlightId, noteText);
   }
   noteInput.value = "";
+  hidePopover();
 });
 
-noteClose.addEventListener("click", () => {
+noteDelete.addEventListener("click", async () => {
+  if (!activeHighlightId) return;
+  openConfirmModal(activeHighlightId);
+});
+
+confirmCancel.addEventListener("click", () => {
+  closeConfirmModal();
+});
+
+confirmDelete.addEventListener("click", async () => {
+  if (!pendingDeleteId) return;
+  const response = await fetch(`/api/highlights/${pendingDeleteId}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    setStatus("Unable to delete highlight.");
+    closeConfirmModal();
+    return;
+  }
+  currentHighlights.delete(pendingDeleteId);
+  closeConfirmModal();
   hidePopover();
+});
+
+confirmModal.addEventListener("click", (event) => {
+  if (event.target === confirmModal) {
+    closeConfirmModal();
+  }
 });
 
 document.addEventListener("click", (event) => {

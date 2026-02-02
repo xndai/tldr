@@ -202,6 +202,19 @@ export const registerPapersRoutes = (
     return reply.send({ highlight });
   });
 
+  app.delete("/api/highlights/:highlightId", async (request, reply) => {
+    const { highlightId } = request.params as { highlightId: string };
+    const id = Number(highlightId);
+    if (!Number.isFinite(id)) {
+      return reply.code(400).send({ message: "Invalid highlightId" });
+    }
+    const deleted = await repo.deleteHighlight(id);
+    if (!deleted) {
+      return reply.code(404).send({ message: "Highlight not found" });
+    }
+    return reply.send({ deleted: true });
+  });
+
   app.get("/api/papers/:paperId/file", async (request, reply) => {
     const { paperId } = request.params as { paperId: string };
     const id = parsePaperId(paperId);

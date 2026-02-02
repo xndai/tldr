@@ -19,6 +19,7 @@ export interface PapersRepository {
   createHighlight(input: CreateHighlightInput): Promise<PaperHighlight>;
   addHighlightNote(input: AddHighlightNoteInput): Promise<PaperHighlight | null>;
   getHighlight(highlightId: number): Promise<PaperHighlight | null>;
+  deleteHighlight(highlightId: number): Promise<boolean>;
 }
 
 export interface CreatePaperInput {
@@ -211,6 +212,10 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
           return bTime - aTime;
         }),
       };
+    },
+
+    async deleteHighlight(highlightId: number): Promise<boolean> {
+      return highlights.delete(highlightId);
     },
   };
 };

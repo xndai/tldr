@@ -55,6 +55,10 @@ export interface GetHighlightResponse {
   highlight: PaperHighlight;
 }
 
+export interface DeleteHighlightResponse {
+  deleted: boolean;
+}
+
 export interface PapersService {
   listPapers(query?: PaperSearchQuery): Promise<ListPapersResponse>;
   getPaper(paperId: PaperId): Promise<GetPaperResponse>;
@@ -65,6 +69,7 @@ export interface PapersService {
     request: CreateHighlightRequest,
   ): Promise<CreateHighlightResponse>;
   getHighlight(highlightId: number): Promise<GetHighlightResponse>;
+  deleteHighlight(highlightId: number): Promise<DeleteHighlightResponse>;
   addHighlightNote(
     highlightId: number,
     request: AddHighlightNoteRequest,
@@ -84,6 +89,7 @@ export const PapersApiRoutes = {
   listHighlights: "GET /api/papers/:paperId/highlights",
   createHighlight: "POST /api/papers/:paperId/highlights",
   getHighlight: "GET /api/highlights/:highlightId",
+  deleteHighlight: "DELETE /api/highlights/:highlightId",
   addHighlightNote: "POST /api/highlights/:highlightId/notes",
   updateReadingPosition: "PUT /api/papers/:paperId/reading-position",
 } as const;
