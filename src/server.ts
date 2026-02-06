@@ -5,7 +5,11 @@ import { createInMemoryPapersRepository } from "./data/papers-repo.js";
 import { createSqlitePapersRepository } from "./data/sqlite-papers-repo.js";
 import { registerPapersRoutes } from "./routes/papers.js";
 
-const app = Fastify({ logger: true });
+const app = Fastify({
+  logger: {
+    timestamp: () => `,"time":"${new Date().toISOString()}"`,
+  },
+});
 
 app.register(fastifyStatic, {
   root: path.join(process.cwd(), "public"),

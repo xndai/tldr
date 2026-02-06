@@ -181,13 +181,26 @@ const renderList = (items) => {
     return;
   }
 
+  const truncateTitle = (title, maxLength = 70) => {
+    if (title.length <= maxLength) return title;
+    const slice = title.slice(0, maxLength);
+    const lastSpace = slice.lastIndexOf(" ");
+    return `${slice.slice(0, lastSpace > 30 ? lastSpace : maxLength).trim()}...`;
+  };
+
+  const formatAuthors = (authors) => {
+    if (!authors || authors.length === 0) return "Unknown author";
+    if (authors.length <= 2) return authors.join(", ");
+    return `${authors[0]}, ${authors[1]}, et al.`;
+  };
+
   items.forEach((paper) => {
     const card = document.createElement("div");
     card.className = "paper-card";
     card.dataset.paperId = paper.id;
     card.innerHTML = `
-      <div class="paper-card__title">${paper.title}</div>
-      <div class="paper-card__meta">${paper.authors.join(", ") || "Unknown author"}</div>
+      <div class="paper-card__title">${truncateTitle(paper.title)}</div>
+      <div class="paper-card__meta">${formatAuthors(paper.authors)}</div>
       <div class="paper-card__meta">${paper.pageCount ? `${paper.pageCount} pages` : ""}</div>
     `;
     card.addEventListener("click", () => selectPaper(paper.id, card));
