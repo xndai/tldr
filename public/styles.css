@@ -352,6 +352,9 @@ body {
 .confirm-modal__body {
   color: var(--muted);
   font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .confirm-modal__actions {
@@ -380,6 +383,11 @@ body {
 .confirm-modal button.success {
   background: #1f8a46;
   color: white;
+}
+
+.confirm-modal__error {
+  color: #c0392b;
+  font-size: 12px;
 }
 
 

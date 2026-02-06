@@ -128,13 +128,14 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
 
     async createPaper(input: CreatePaperInput): Promise<PaperDetail> {
       const id = nextId++;
+      const now = nowIso();
       const record: PaperRecord = {
         id,
         title: input.title,
         authors: input.authors,
         pageCount: input.pageCount,
         pdfPath: input.pdfPath,
-        lastViewedAt: undefined,
+        lastViewedAt: now,
       };
       papers.set(id, record);
       return {

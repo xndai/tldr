@@ -377,14 +377,10 @@ export const registerPapersRoutes = (
     const withExt = baseName.toLowerCase().endsWith(".pdf")
       ? baseName
       : `${baseName}.pdf`;
-    let targetName = withExt;
-    let targetPath = path.resolve(root, targetName);
-    if (fs.existsSync(targetPath)) {
-      const stem = path.basename(withExt, path.extname(withExt));
-      const suffix = Date.now().toString();
-      targetName = `${stem}-${suffix}.pdf`;
-      targetPath = path.resolve(root, targetName);
-    }
+    const stem = path.basename(withExt, path.extname(withExt));
+    const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const targetName = `${stem}-${suffix}.pdf`;
+    const targetPath = path.resolve(root, targetName);
     if (!targetPath.startsWith(root + path.sep)) {
       return reply.code(400).send({ message: "Invalid storage path" });
     }
@@ -394,6 +390,12 @@ export const registerPapersRoutes = (
       return reply
         .code(400)
         .send({ message: `Failed to download (${response.status})` });
+    }
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.toLowerCase().includes("pdf")) {
+      return reply
+        .code(400)
+        .send({ message: "URL does not point to a PDF" });
     }
 
     await fs.promises.mkdir(root, { recursive: true });

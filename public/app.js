@@ -22,6 +22,7 @@ const addButton = document.getElementById("add-paper");
 const addUrlInput = document.getElementById("add-url");
 const addCancel = document.getElementById("add-cancel");
 const addConfirm = document.getElementById("add-confirm");
+const addError = document.getElementById("add-error");
 let pendingDeleteId = null;
 
 const currentScale = 1.8;
@@ -84,11 +85,13 @@ const closeConfirmModal = () => {
 const openAddModal = () => {
   addModal.classList.remove("hidden");
   addUrlInput.value = "";
+  addError.textContent = "";
   addUrlInput.focus();
 };
 
 const closeAddModal = () => {
   addModal.classList.add("hidden");
+  addError.textContent = "";
 };
 
 const renderNotesList = (notes) => {
@@ -737,7 +740,7 @@ addModal.addEventListener("click", (event) => {
 addConfirm.addEventListener("click", async () => {
   const url = addUrlInput.value.trim();
   if (!url) {
-    closeAddModal();
+    addError.textContent = "Please enter a document URL.";
     return;
   }
   addConfirm.disabled = true;
@@ -748,7 +751,8 @@ addConfirm.addEventListener("click", async () => {
       body: JSON.stringify({ url }),
     });
     if (!response.ok) {
-      setStatus("Failed to add paper.");
+      const data = await response.json().catch(() => null);
+      addError.textContent = data?.message || "Failed to add paper.";
       return;
     }
     const currentList = await fetchPapers(searchInput.value.trim());
@@ -756,7 +760,7 @@ addConfirm.addEventListener("click", async () => {
     setStatus("");
     closeAddModal();
   } catch {
-    setStatus("Failed to add paper.");
+    addError.textContent = "Failed to add paper.";
   } finally {
     addConfirm.disabled = false;
   }

@@ -208,12 +208,16 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         input.pdfPath,
         now,
       );
+      const updateLastViewed = db.prepare(
+        `UPDATE papers SET last_viewed_at = ? WHERE id = ?`,
+      );
+      updateLastViewed.run(now, info.lastInsertRowid);
       return {
         id: Number(info.lastInsertRowid),
         title: input.title,
         authors: input.authors,
         pageCount: input.pageCount,
-        lastViewedAt: undefined,
+        lastViewedAt: now,
         pdfPath: input.pdfPath,
       };
     },
