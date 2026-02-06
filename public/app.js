@@ -40,6 +40,7 @@ let pageRenderState = new Map();
 let pageViewportCache = new Map();
 let scrollRenderTimer = null;
 let currentPageElements = null;
+let lastVisibleLog = null;
 
 const setStatus = (message) => {
   statusEl.textContent = message;
@@ -47,7 +48,8 @@ const setStatus = (message) => {
 
 const debugLog = (...args) => {
   if (DEBUG_RENDER) {
-    console.debug("[tldr]", ...args);
+    const timestamp = new Date().toISOString();
+    console.debug(`[tldr ${timestamp}]`, ...args);
   }
 };
 
@@ -230,12 +232,14 @@ const selectPaper = async (paperId, cardEl) => {
 
 const loadPdf = async (url) => {
   pagesContainer.innerHTML = "";
+  debugLog("loadPdf start", { url });
   currentPdf = await pdfjsLib
     .getDocument({
       url,
       rangeChunkSize: 255 * 1024,
     })
     .promise;
+  debugLog("loadPdf ready");
   const targetPage = currentReadingPosition?.pageNumber ?? 1;
   await renderPdf(targetPage);
 };
@@ -407,6 +411,7 @@ const renderTextLayer = async (page, textLayer, viewport) => {
 };
 
 const renderPageContent = async (pdfRef, pageNumber, viewport, elements) => {
+  debugLog("renderPageContent start", { pageNumber });
   const { canvas, textLayer } = elements;
   const context = canvas.getContext("2d");
   canvas.width = viewport.width;
@@ -417,10 +422,28 @@ const renderPageContent = async (pdfRef, pageNumber, viewport, elements) => {
   canvas.style.height = `${cssHeight}px`;
   elements.container.style.setProperty("--scale-factor", currentScale);
   const page = await pdfRef.getPage(pageNumber);
+
+  debugLog("renderCanvas start", { pageNumber });
   await page.render({ canvasContext: context, viewport }).promise;
+  debugLog("renderCanvas done", { pageNumber });
+
   const textViewport = page.getViewport({ scale: currentScale });
-  await renderTextLayer(page, textLayer, textViewport);
-  renderHighlightsForPage(pageNumber);
+  const scheduleText = () => {
+    renderTextLayer(page, textLayer, textViewport)
+      .then(() => {
+        renderHighlightsForPage(pageNumber);
+        debugLog("renderText done", { pageNumber });
+      })
+      .catch(() => undefined);
+  };
+
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(scheduleText, { timeout: 2000 });
+  } else {
+    setTimeout(scheduleText, 0);
+  }
+
+  debugLog("renderPageContent done", { pageNumber });
 };
 
 const renderPdf = async (targetPageNumber) => {
@@ -478,7 +501,11 @@ const renderVisiblePages = (pdfRef, pageCount, pageElements) => {
   const buffer = viewportHeight * 1.5;
   const minY = Math.max(0, scrollTop - buffer);
   const maxY = scrollTop + viewportHeight + buffer;
-  debugLog("renderVisiblePages", { scrollTop, viewportHeight, minY, maxY });
+  const signature = `${Math.round(minY)}-${Math.round(maxY)}`;
+  if (lastVisibleLog !== signature) {
+    lastVisibleLog = signature;
+    debugLog("renderVisiblePages", { scrollTop, viewportHeight, minY, maxY });
+  }
 
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
     const elements = pageElements.get(pageNumber);
@@ -487,6 +514,7 @@ const renderVisiblePages = (pdfRef, pageCount, pageElements) => {
     const height = elements.container.clientHeight;
     if (!height) continue;
     if (top + height < minY || top > maxY) continue;
+    debugLog("renderVisiblePages enqueue", { pageNumber });
     renderPage(pdfRef, pageNumber, pageElements).catch(() => undefined);
   }
 };
