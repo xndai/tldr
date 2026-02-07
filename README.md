@@ -21,6 +21,8 @@ TLDR is a web app for browsing, searching, and taking notes on academic papers s
 - `TLDR_PORT`: API server port (default: `3000`).
 - `TLDR_HOST`: bind address (default: `0.0.0.0`).
 - `TLDR_SERVICE_ROOT`: deploy destination used by `deploy.sh`.
+- `GEMINI_API_KEY`: Gemini API key (can be loaded from `.env`).
+- `GROBID_URL`: GROBID endpoint used for metadata extraction when configured.
 
 ## Local Development
 
@@ -77,6 +79,17 @@ If older entries used filenames as titles, re-run metadata extraction:
 export TLDR_DB_PATH="/home/dexi/services/tldr/data/tldr.sqlite"
 export TLDR_DOCUMENT_ROOT="/home/dexi/services/tldr/data/papers"
 npm run reindex:metadata
+```
+
+## Upload PDFs to Gemini File Store
+
+Populate `gemini_file_id` for existing papers:
+
+```bash
+export TLDR_DB_PATH="/home/dexi/services/tldr/data/tldr.sqlite"
+export TLDR_DOCUMENT_ROOT="/home/dexi/services/tldr/data/papers"
+export GEMINI_API_KEY="your_key_here"
+npm run gemini:upload
 ```
 
 ## API Endpoints

@@ -6,6 +6,7 @@ import {
   ReadingPosition,
   PaperHighlight,
   HighlightRect,
+  HighlightAiMessage,
 } from "../shared/models.js";
 
 export interface ListPapersResponse {
@@ -59,6 +60,15 @@ export interface DeleteHighlightResponse {
   deleted: boolean;
 }
 
+export interface AskHighlightAiRequest {
+  question: string;
+  highlightText?: string;
+}
+
+export interface AskHighlightAiResponse {
+  messages: HighlightAiMessage[];
+}
+
 export interface PapersService {
   listPapers(query?: PaperSearchQuery): Promise<ListPapersResponse>;
   getPaper(paperId: PaperId): Promise<GetPaperResponse>;
@@ -74,6 +84,10 @@ export interface PapersService {
     highlightId: number,
     request: AddHighlightNoteRequest,
   ): Promise<AddHighlightNoteResponse>;
+  askHighlightAi(
+    highlightId: number,
+    request: AskHighlightAiRequest,
+  ): Promise<AskHighlightAiResponse>;
   updateReadingPosition(
     paperId: PaperId,
     request: UpdateReadingPositionRequest,
@@ -91,5 +105,6 @@ export const PapersApiRoutes = {
   getHighlight: "GET /api/highlights/:highlightId",
   deleteHighlight: "DELETE /api/highlights/:highlightId",
   addHighlightNote: "POST /api/highlights/:highlightId/notes",
+  askHighlightAi: "POST /api/highlights/:highlightId/ask-ai",
   updateReadingPosition: "PUT /api/papers/:paperId/reading-position",
 } as const;

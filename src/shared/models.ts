@@ -29,6 +29,7 @@ export interface PaperListItem {
 
 export interface PaperDetail extends PaperListItem {
   pdfPath: string;
+  geminiFileId?: string;
 }
 
 export interface PaperSearchQuery {
@@ -50,11 +51,23 @@ export interface HighlightNote {
   createdAt?: IsoTimestamp;
 }
 
+export type AiMessageRole = "user" | "assistant";
+
+export interface HighlightAiMessage {
+  id: number;
+  highlightId: number;
+  role: AiMessageRole;
+  content: string;
+  createdAt?: IsoTimestamp;
+}
+
 export interface PaperHighlight {
   id: number;
   paperId: PaperId;
   pageNumber: number;
   rects: HighlightRect[];
+  highlightText?: string;
   createdAt?: IsoTimestamp;
   notes: HighlightNote[];
+  aiMessages?: HighlightAiMessage[];
 }

@@ -7,6 +7,7 @@ import {
   PaperSearchQuery,
   ReadingPosition,
   HighlightRect,
+  HighlightAiMessage,
 } from "../shared/models.js";
 
 export interface PapersRepository {
@@ -18,6 +19,11 @@ export interface PapersRepository {
   listHighlights(paperId: PaperId): Promise<PaperHighlight[]>;
   createHighlight(input: CreateHighlightInput): Promise<PaperHighlight>;
   addHighlightNote(input: AddHighlightNoteInput): Promise<PaperHighlight | null>;
+  addHighlightAiMessage(
+    input: AddHighlightAiMessageInput,
+  ): Promise<HighlightAiMessage | null>;
+  listHighlightAiMessages(highlightId: number): Promise<HighlightAiMessage[]>;
+  updateHighlightText(highlightId: number, text: string): Promise<void>;
   getHighlight(highlightId: number): Promise<PaperHighlight | null>;
   deleteHighlight(highlightId: number): Promise<boolean>;
 }
@@ -34,11 +40,18 @@ export interface CreateHighlightInput {
   pageNumber: number;
   rects: HighlightRect[];
   noteText?: string;
+  highlightText?: string;
 }
 
 export interface AddHighlightNoteInput {
   highlightId: number;
   noteText: string;
+}
+
+export interface AddHighlightAiMessageInput {
+  highlightId: number;
+  role: HighlightAiMessage["role"];
+  content: string;
 }
 
 interface PaperRecord extends PaperDetail {
@@ -71,6 +84,7 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
   const highlights = new Map<number, PaperHighlight>();
   let nextHighlightId = 1;
   let nextNoteId = 1;
+  let nextAiMessageId = 1;
 
   return {
     async list(query?: PaperSearchQuery): Promise<PaperListItem[]> {
@@ -110,6 +124,7 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
         pageCount: paper.pageCount,
         lastViewedAt: paper.lastViewedAt,
         pdfPath: paper.pdfPath,
+        geminiFileId: paper.geminiFileId,
       };
     },
 
@@ -145,6 +160,7 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
         pageCount: record.pageCount,
         lastViewedAt: record.lastViewedAt,
         pdfPath: record.pdfPath,
+        geminiFileId: record.geminiFileId,
       };
     },
 
@@ -157,6 +173,11 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
             const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
             const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
             return bTime - aTime;
+          }),
+          aiMessages: [...(highlight.aiMessages ?? [])].sort((a, b) => {
+            const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+            const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+            return aTime - bTime;
           }),
         }));
     },
@@ -178,8 +199,10 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
         paperId: input.paperId,
         pageNumber: input.pageNumber,
         rects: input.rects,
+        highlightText: input.highlightText?.trim() || undefined,
         createdAt: now,
         notes,
+        aiMessages: [],
       };
       highlights.set(highlightId, highlight);
       return highlight;
@@ -212,7 +235,49 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
           const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
           return bTime - aTime;
         }),
+        aiMessages: [...(highlight.aiMessages ?? [])].sort((a, b) => {
+          const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+          const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+          return aTime - bTime;
+        }),
       };
+    },
+
+    async addHighlightAiMessage(
+      input: AddHighlightAiMessageInput,
+    ): Promise<HighlightAiMessage | null> {
+      const highlight = highlights.get(input.highlightId);
+      if (!highlight) return null;
+      const now = nowIso();
+      const message: HighlightAiMessage = {
+        id: nextAiMessageId++,
+        highlightId: input.highlightId,
+        role: input.role,
+        content: input.content,
+        createdAt: now,
+      };
+      highlight.aiMessages = [...(highlight.aiMessages ?? []), message];
+      highlights.set(highlight.id, highlight);
+      return message;
+    },
+
+    async listHighlightAiMessages(
+      highlightId: number,
+    ): Promise<HighlightAiMessage[]> {
+      const highlight = highlights.get(highlightId);
+      if (!highlight?.aiMessages) return [];
+      return [...highlight.aiMessages].sort((a, b) => {
+        const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+        const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+        return aTime - bTime;
+      });
+    },
+
+    async updateHighlightText(highlightId: number, text: string): Promise<void> {
+      const highlight = highlights.get(highlightId);
+      if (!highlight) return;
+      highlight.highlightText = text;
+      highlights.set(highlight.id, highlight);
     },
 
     async deleteHighlight(highlightId: number): Promise<boolean> {

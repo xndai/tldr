@@ -7,11 +7,14 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "reindex:metadata": "tsx scripts/reindex-metadata.ts",
-    "notes:clear": "tsx scripts/clear-notes.ts"
+    "notes:clear": "tsx scripts/clear-notes.ts",
+    "gemini:upload": "tsx scripts/upload-gemini-files.ts",
+    "migrate:gemini-id": "tsx scripts/migrate-add-gemini-id.ts"
   },
   "dependencies": {
     "@fastify/static": "^7.0.4",
     "better-sqlite3": "^11.7.0",
+    "dotenv": "^16.4.7",
     "fastify": "^4.26.2",
     "pdfjs-dist": "^4.10.38"
   },

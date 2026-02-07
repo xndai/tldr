@@ -259,6 +259,13 @@ body {
   font-weight: 600;
 }
 
+.note-popover__subheader {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
 .note-popover__list {
   max-height: 180px;
   overflow-y: auto;
@@ -276,6 +283,34 @@ body {
   color: var(--ink);
   width: 100%;
   box-sizing: border-box;
+}
+
+.note-popover__list--ai {
+  max-height: 200px;
+}
+
+.note-popover__message {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(31, 122, 122, 0.08);
+  color: var(--ink);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.note-popover__message--assistant {
+  background: rgba(46, 114, 165, 0.12);
+}
+
+.note-popover__message--user {
+  background: rgba(116, 90, 172, 0.12);
+}
+
+.note-popover__message-role {
+  font-style: italic;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
 }
 
 .note-popover__author {
@@ -313,6 +348,10 @@ body {
   background: var(--accent);
   color: white;
   cursor: pointer;
+}
+
+.note-popover button.success {
+  background: #27ae60;
 }
 
 .note-popover button.danger {

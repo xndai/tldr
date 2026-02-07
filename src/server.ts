@@ -1,9 +1,39 @@
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
+import dotenv from "dotenv";
+import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createInMemoryPapersRepository } from "./data/papers-repo.js";
 import { createSqlitePapersRepository } from "./data/sqlite-papers-repo.js";
 import { registerPapersRoutes } from "./routes/papers.js";
+
+const envPaths: string[] = [];
+if (process.env.TLDR_SERVICE_ROOT) {
+  envPaths.push(path.join(process.env.TLDR_SERVICE_ROOT, ".env"));
+}
+envPaths.push(path.join(process.cwd(), ".env"));
+const moduleRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
+envPaths.push(path.join(moduleRoot, ".env"));
+
+const loadedEnv = envPaths.find((candidate) => fs.existsSync(candidate));
+if (loadedEnv) {
+  dotenv.config({ path: loadedEnv });
+} else {
+  dotenv.config();
+}
+console.info(
+  "[tldr] env",
+  JSON.stringify({
+    cwd: process.cwd(),
+    serviceRoot: process.env.TLDR_SERVICE_ROOT || null,
+    envFile: loadedEnv || null,
+    hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
+  }),
+);
 
 const app = Fastify({
   logger: {

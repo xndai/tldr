@@ -9,13 +9,26 @@ import {
   PaperListItem,
   PaperSearchQuery,
   ReadingPosition,
+  HighlightAiMessage,
 } from "../shared/models.js";
 import {
   AddHighlightNoteInput,
+  AddHighlightAiMessageInput,
   CreateHighlightInput,
   CreatePaperInput,
   PapersRepository,
 } from "./papers-repo.js";
+
+const hasColumn = (
+  db: Database.Database,
+  tableName: string,
+  columnName: string,
+): boolean => {
+  const rows = db
+    .prepare(`PRAGMA table_info(${tableName})`)
+    .all() as Array<{ name: string }>;
+  return rows.some((row) => row.name === columnName);
+};
 
 const ensureSchema = (db: Database.Database): void => {
   db.exec(`
@@ -25,6 +38,7 @@ const ensureSchema = (db: Database.Database): void => {
       authors TEXT,
       page_count INTEGER,
       pdf_path TEXT NOT NULL,
+      gemini_file_id TEXT,
       last_viewed_at TEXT,
       last_page INTEGER,
       last_scroll_y REAL,
@@ -44,6 +58,7 @@ const ensureSchema = (db: Database.Database): void => {
       paper_id INTEGER NOT NULL,
       page_number INTEGER NOT NULL,
       rects_json TEXT NOT NULL,
+      highlight_text TEXT,
       created_at TEXT,
       FOREIGN KEY (paper_id) REFERENCES papers(id) ON DELETE CASCADE
     );
@@ -55,7 +70,20 @@ const ensureSchema = (db: Database.Database): void => {
       created_at TEXT,
       FOREIGN KEY (highlight_id) REFERENCES paper_highlights(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS highlight_ai_messages (
+      id INTEGER PRIMARY KEY,
+      highlight_id INTEGER NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_at TEXT,
+      FOREIGN KEY (highlight_id) REFERENCES paper_highlights(id) ON DELETE CASCADE
+    );
   `);
+
+  if (!hasColumn(db, "paper_highlights", "highlight_text")) {
+    db.exec(`ALTER TABLE paper_highlights ADD COLUMN highlight_text TEXT;`);
+  }
 };
 
 const parseAuthors = (authors: string | null): string[] => {
@@ -125,7 +153,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
 
     async getById(paperId: PaperId): Promise<PaperDetail | null> {
       const stmt = db.prepare(
-        `SELECT id, title, authors, page_count, last_viewed_at, pdf_path FROM papers WHERE id = ?`,
+        `SELECT id, title, authors, page_count, last_viewed_at, pdf_path, gemini_file_id FROM papers WHERE id = ?`,
       );
       const row = stmt.get(paperId) as
         | {
@@ -135,6 +163,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
             page_count: number | null;
             last_viewed_at: IsoTimestamp | null;
             pdf_path: string;
+            gemini_file_id: string | null;
           }
         | undefined;
       if (!row) return null;
@@ -145,6 +174,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         pageCount: row.page_count ?? undefined,
         lastViewedAt: row.last_viewed_at ?? undefined,
         pdfPath: row.pdf_path,
+        geminiFileId: row.gemini_file_id ?? undefined,
       };
     },
 
@@ -225,13 +255,14 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
     async listHighlights(paperId: PaperId): Promise<PaperHighlight[]> {
       const highlightRows = db
         .prepare(
-          `SELECT id, paper_id, page_number, rects_json, created_at FROM paper_highlights WHERE paper_id = ? ORDER BY created_at DESC`,
+          `SELECT id, paper_id, page_number, rects_json, highlight_text, created_at FROM paper_highlights WHERE paper_id = ? ORDER BY created_at DESC`,
         )
         .all(paperId) as Array<{
         id: number;
         paper_id: number;
         page_number: number;
         rects_json: string;
+        highlight_text: string | null;
         created_at: IsoTimestamp | null;
       }>;
 
@@ -268,6 +299,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         paperId: row.paper_id,
         pageNumber: row.page_number,
         rects: parseRects(row.rects_json),
+        highlightText: row.highlight_text ?? undefined,
         createdAt: row.created_at ?? undefined,
         notes: notesByHighlight.get(row.id) ?? [],
       }));
@@ -277,14 +309,15 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
       const now = new Date().toISOString();
       const insertHighlight = db.prepare(
         `
-        INSERT INTO paper_highlights (paper_id, page_number, rects_json, created_at)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO paper_highlights (paper_id, page_number, rects_json, highlight_text, created_at)
+        VALUES (?, ?, ?, ?, ?)
         `,
       );
       const info = insertHighlight.run(
         input.paperId,
         input.pageNumber,
         serializeRects(input.rects),
+        input.highlightText?.trim() || null,
         now,
       );
       const highlightId = Number(info.lastInsertRowid);
@@ -310,6 +343,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         paperId: input.paperId,
         pageNumber: input.pageNumber,
         rects: input.rects,
+        highlightText: input.highlightText?.trim() || undefined,
         createdAt: now,
         notes,
       };
@@ -371,7 +405,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
     async getHighlight(highlightId: number): Promise<PaperHighlight | null> {
       const highlightRow = db
         .prepare(
-          `SELECT id, paper_id, page_number, rects_json, created_at FROM paper_highlights WHERE id = ?`,
+          `SELECT id, paper_id, page_number, rects_json, highlight_text, created_at FROM paper_highlights WHERE id = ?`,
         )
         .get(highlightId) as
         | {
@@ -379,6 +413,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
             paper_id: number;
             page_number: number;
             rects_json: string;
+            highlight_text: string | null;
             created_at: IsoTimestamp | null;
           }
         | undefined;
@@ -395,17 +430,37 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         created_at: IsoTimestamp | null;
       }>;
 
+      const aiMessages = db
+        .prepare(
+          `SELECT id, highlight_id, role, content, created_at FROM highlight_ai_messages WHERE highlight_id = ? ORDER BY created_at ASC`,
+        )
+        .all(highlightId) as Array<{
+        id: number;
+        highlight_id: number;
+        role: HighlightAiMessage["role"];
+        content: string;
+        created_at: IsoTimestamp | null;
+      }>;
+
       return {
         id: highlightRow.id,
         paperId: highlightRow.paper_id,
         pageNumber: highlightRow.page_number,
         rects: parseRects(highlightRow.rects_json),
+        highlightText: highlightRow.highlight_text ?? undefined,
         createdAt: highlightRow.created_at ?? undefined,
         notes: notes.map((note) => ({
           id: note.id,
           highlightId: note.highlight_id,
           noteText: note.note_text,
           createdAt: note.created_at ?? undefined,
+        })),
+        aiMessages: aiMessages.map((message) => ({
+          id: message.id,
+          highlightId: message.highlight_id,
+          role: message.role,
+          content: message.content,
+          createdAt: message.created_at ?? undefined,
         })),
       };
     },
@@ -415,6 +470,55 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         .prepare("DELETE FROM paper_highlights WHERE id = ?")
         .run(highlightId);
       return info.changes > 0;
+    },
+
+    async addHighlightAiMessage(
+      input: AddHighlightAiMessageInput,
+    ): Promise<HighlightAiMessage | null> {
+      const now = new Date().toISOString();
+      const info = db
+        .prepare(
+          `INSERT INTO highlight_ai_messages (highlight_id, role, content, created_at)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .run(input.highlightId, input.role, input.content, now);
+      if (info.changes === 0) return null;
+      return {
+        id: Number(info.lastInsertRowid),
+        highlightId: input.highlightId,
+        role: input.role,
+        content: input.content,
+        createdAt: now,
+      };
+    },
+
+    async listHighlightAiMessages(
+      highlightId: number,
+    ): Promise<HighlightAiMessage[]> {
+      const rows = db
+        .prepare(
+          `SELECT id, highlight_id, role, content, created_at FROM highlight_ai_messages WHERE highlight_id = ? ORDER BY created_at ASC`,
+        )
+        .all(highlightId) as Array<{
+        id: number;
+        highlight_id: number;
+        role: HighlightAiMessage["role"];
+        content: string;
+        created_at: IsoTimestamp | null;
+      }>;
+      return rows.map((row) => ({
+        id: row.id,
+        highlightId: row.highlight_id,
+        role: row.role,
+        content: row.content,
+        createdAt: row.created_at ?? undefined,
+      }));
+    },
+
+    async updateHighlightText(highlightId: number, text: string): Promise<void> {
+      db.prepare(
+        `UPDATE paper_highlights SET highlight_text = ? WHERE id = ?`,
+      ).run(text, highlightId);
     },
   };
 };

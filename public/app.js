@@ -10,8 +10,10 @@ const viewer = document.getElementById("viewer");
 const pagesContainer = document.getElementById("pdf-pages");
 const notePopover = document.getElementById("note-popover");
 const noteList = document.getElementById("note-list");
+const aiList = document.getElementById("ai-list");
 const noteInput = document.getElementById("note-input");
 const noteSave = document.getElementById("note-save");
+const noteAskAi = document.getElementById("note-ask-ai");
 const noteDelete = document.getElementById("note-delete");
 const defaultUserName = window.TLDR_USER_NAME || "user1";
 const confirmModal = document.getElementById("confirm-modal");
@@ -36,6 +38,7 @@ let lastSentPosition = null;
 let currentHighlights = new Map();
 let activeHighlightId = null;
 let pendingHighlight = null;
+let pendingHighlightCreate = null;
 let suppressCloseOnce = false;
 let pageRenderState = new Map();
 let pageViewportCache = new Map();
@@ -45,6 +48,10 @@ let lastVisibleLog = null;
 
 const setStatus = (message) => {
   statusEl.textContent = message;
+};
+
+const debugUi = (...args) => {
+  console.debug("[tldr-ui]", ...args);
 };
 
 const debugLog = (...args) => {
@@ -69,6 +76,7 @@ const hidePopover = () => {
   if (noteDelete) {
     noteDelete.disabled = true;
   }
+  renderAiList([]);
   renderHighlightsForAllPages();
 };
 
@@ -119,6 +127,27 @@ const renderNotesList = (notes) => {
   });
 };
 
+const renderAiList = (messages) => {
+  aiList.innerHTML = "";
+  if (!messages || messages.length === 0) {
+    aiList.innerHTML =
+      "<div class='note-popover__message'>No AI responses yet.</div>";
+    return;
+  }
+  messages.forEach((message) => {
+    const item = document.createElement("div");
+    item.className = `note-popover__message note-popover__message--${message.role}`;
+    const role = document.createElement("div");
+    role.className = "note-popover__message-role";
+    role.textContent = message.role === "assistant" ? "AI" : defaultUserName;
+    const body = document.createElement("div");
+    body.textContent = message.content;
+    item.appendChild(role);
+    item.appendChild(body);
+    aiList.appendChild(item);
+  });
+};
+
 const positionPopover = (rect) => {
   notePopover.classList.remove("hidden");
   const margin = 12;
@@ -131,8 +160,10 @@ const positionPopover = (rect) => {
 
 const showPopoverForHighlight = (highlight, rect) => {
   renderNotesList(highlight.notes ?? []);
+  renderAiList(highlight.aiMessages ?? []);
   activeHighlightId = highlight.id;
   pendingHighlight = null;
+  debugUi("showPopoverForHighlight", { highlightId: highlight.id });
   positionPopover(rect);
   if (noteDelete) {
     noteDelete.disabled = false;
@@ -142,8 +173,13 @@ const showPopoverForHighlight = (highlight, rect) => {
 
 const showPopoverForSelection = (selection, rect) => {
   renderNotesList([]);
+  renderAiList([]);
   activeHighlightId = null;
   pendingHighlight = selection;
+  debugUi("showPopoverForSelection", {
+    pageNumber: selection.pageNumber,
+    rects: selection.rects.length,
+  });
   renderHighlightsForPage(selection.pageNumber);
   positionPopover(rect);
   if (noteDelete) {
@@ -581,15 +617,23 @@ const getSelectionData = () => {
     .filter((rect) => rect.width > 0 && rect.height > 0);
   if (!rects.length) return null;
   const anchorRect = range.getBoundingClientRect();
+  const selectionText = selection.toString().replace(/\s+/g, " ").trim();
   return {
     pageNumber: Number(pageEl.dataset.pageNumber),
     rects,
     anchorRect: anchorRect.width ? anchorRect : pageRect,
+    text: selectionText,
   };
 };
 
-const createHighlight = async (selection, noteText) => {
+const createHighlight = async (selection, noteText, options = {}) => {
   if (!currentPaperId) return;
+  const showPopover = options.showPopover !== false;
+  debugUi("createHighlight", {
+    paperId: currentPaperId,
+    pageNumber: selection.pageNumber,
+    noteLength: noteText.length,
+  });
   const response = await fetch(`/api/papers/${currentPaperId}/highlights`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -597,9 +641,11 @@ const createHighlight = async (selection, noteText) => {
       pageNumber: selection.pageNumber,
       rects: selection.rects,
       noteText,
+      highlightText: selection.text,
     }),
   });
   if (!response.ok) {
+    debugUi("createHighlight failed", { status: response.status });
     setStatus("Unable to save highlight.");
     return;
   }
@@ -609,7 +655,10 @@ const createHighlight = async (selection, noteText) => {
   pendingHighlight = null;
   activeHighlightId = highlight.id;
   renderHighlightsForPage(highlight.pageNumber);
-  showPopoverForHighlight(highlight, selection.anchorRect);
+  if (showPopover) {
+    showPopoverForHighlight(highlight, selection.anchorRect);
+  }
+  return highlight;
 };
 
 const addNoteToHighlight = async (highlightId, noteText) => {
@@ -626,6 +675,30 @@ const addNoteToHighlight = async (highlightId, noteText) => {
   const highlight = data.highlight;
   currentHighlights.set(highlight.id, highlight);
   renderNotesList(highlight.notes ?? []);
+};
+
+const askAiForHighlight = async (highlightId, question, highlightText) => {
+  debugUi("askAiForHighlight", {
+    highlightId,
+    questionLength: question.length,
+    hasHighlightText: Boolean(highlightText),
+  });
+  const response = await fetch(`/api/highlights/${highlightId}/ask-ai`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, highlightText }),
+  });
+  if (!response.ok) {
+    const payload = await response.text().catch(() => "");
+    debugUi("askAiForHighlight failed", {
+      status: response.status,
+      payload,
+    });
+    setStatus("Unable to get AI response.");
+    return null;
+  }
+  const data = await response.json();
+  return data.messages ?? [];
 };
 
 const updateReadingPosition = async () => {
@@ -668,9 +741,21 @@ viewer.addEventListener("scroll", () => {
 viewer.addEventListener("mouseup", () => {
   const selection = getSelectionData();
   if (!selection) return;
-  createHighlight(selection, "").catch(() => {
-    showPopoverForSelection(selection, selection.anchorRect);
-  });
+  showPopoverForSelection(selection, selection.anchorRect);
+  pendingHighlight = selection;
+  pendingHighlightCreate = createHighlight(selection, "", {
+    showPopover: false,
+  })
+    .then((highlight) => {
+      if (!highlight) return;
+      currentHighlights.set(highlight.id, highlight);
+    })
+    .catch(() => {
+      setStatus("Unable to save highlight.");
+    })
+    .finally(() => {
+      pendingHighlightCreate = null;
+    });
   window.getSelection().removeAllRanges();
 });
 
@@ -681,21 +766,75 @@ noteSave.addEventListener("click", async () => {
     return;
   }
   if (pendingHighlight) {
+    debugUi("noteSave for pendingHighlight");
     await createHighlight(pendingHighlight, noteText);
   } else if (activeHighlightId) {
+    debugUi("noteSave for activeHighlight", { highlightId: activeHighlightId });
     await addNoteToHighlight(activeHighlightId, noteText);
   }
   noteInput.value = "";
   hidePopover();
 });
 
+noteAskAi.addEventListener("click", async () => {
+  const question = noteInput.value.trim();
+  if (!question) {
+    hidePopover();
+    return;
+  }
+  debugUi("noteAskAi click", {
+    activeHighlightId,
+    pendingHighlight: Boolean(pendingHighlight),
+  });
+  noteAskAi.disabled = true;
+  let highlightId = activeHighlightId;
+  let highlightText = null;
+  if (pendingHighlight) {
+    highlightText = pendingHighlight.text;
+    if (pendingHighlightCreate) {
+      debugUi("noteAskAi awaiting pending highlight create");
+      await pendingHighlightCreate;
+    }
+    if (!activeHighlightId) {
+      debugUi("noteAskAi create highlight after pending");
+      const highlight = await createHighlight(pendingHighlight, "", {
+        showPopover: false,
+      });
+      if (highlight) {
+        currentHighlights.set(highlight.id, highlight);
+        highlightId = highlight.id;
+        activeHighlightId = highlight.id;
+        renderHighlightsForPage(highlight.pageNumber);
+      }
+    }
+  }
+  if (!highlightId) {
+    debugUi("noteAskAi missing highlightId");
+    setStatus("Select a highlight before asking AI.");
+    noteAskAi.disabled = false;
+    return;
+  }
+  const messages = await askAiForHighlight(highlightId, question, highlightText);
+  if (messages) {
+    const highlight = currentHighlights.get(highlightId) || { id: highlightId };
+    highlight.aiMessages = messages;
+    currentHighlights.set(highlightId, highlight);
+    renderAiList(messages);
+    noteInput.value = "";
+    noteInput.focus();
+  }
+  noteAskAi.disabled = false;
+});
+
 noteDelete.addEventListener("click", async () => {
   if (!activeHighlightId) return;
+  debugUi("noteDelete click", { highlightId: activeHighlightId });
   notePopover.classList.add("hidden");
   openConfirmModal(activeHighlightId);
 });
 
 confirmCancel.addEventListener("click", () => {
+  debugUi("confirmCancel click");
   closeConfirmModal();
   notePopover.classList.remove("hidden");
   noteInput.focus();
@@ -703,10 +842,16 @@ confirmCancel.addEventListener("click", () => {
 
 confirmDelete.addEventListener("click", async () => {
   if (!pendingDeleteId) return;
+  debugUi("confirmDelete click", { highlightId: pendingDeleteId });
   const response = await fetch(`/api/highlights/${pendingDeleteId}`, {
     method: "DELETE",
   });
   if (!response.ok) {
+    const payload = await response.text().catch(() => "");
+    debugUi("confirmDelete failed", {
+      status: response.status,
+      payload,
+    });
     setStatus("Unable to delete highlight.");
     closeConfirmModal();
     notePopover.classList.remove("hidden");

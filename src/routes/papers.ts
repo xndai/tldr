@@ -73,6 +73,7 @@ const cleanTitleFinal = (title: string): string => {
 };
 
 const grobidUrl = process.env.GROBID_URL;
+const geminiModelDefault = "gemini-2.5-flash";
 
 const extractBibtexField = (text: string, field: string): string => {
   const regex = new RegExp(`${field}\\s*=\\s*([\\{\\"\\\"])`, "i");
@@ -285,6 +286,86 @@ const isValidRect = (rect: {
   );
 };
 
+const buildGeminiPrompt = (input: {
+  paperTitle: string;
+  paperAuthors: string[];
+  pdfPath: string;
+  pageNumber: number;
+  highlightText: string;
+  question: string;
+}): string => {
+  const authors =
+    input.paperAuthors.length > 0 ? input.paperAuthors.join(", ") : "Unknown";
+  const highlightSection = input.highlightText
+    ? `Highlighted text:\n${input.highlightText}`
+    : "Highlighted text: (not available)";
+  return `Paper title: ${input.paperTitle}
+Authors: ${authors}
+PDF path: ${input.pdfPath}
+Page number: ${input.pageNumber}
+${highlightSection}
+
+Question: ${input.question}`;
+};
+
+const buildGeminiSystemInstruction = (): string =>
+  "You are a precise research assistant. Answer using plain sentences and short paragraphs only. Do not use markdown, bullet points, numbered lists, bold, italics, or special formatting. Base answers strictly on the provided PDF and highlighted text. If the answer cannot be found, say so plainly.";
+
+const askGemini = async (input: {
+  fileId: string;
+  prompt: string;
+  history: Array<{ role: "user" | "assistant"; content: string }>;
+}): Promise<string> => {
+  const geminiApiKey = process.env.GEMINI_API_KEY;
+  const geminiModel = process.env.GEMINI_MODEL || geminiModelDefault;
+  if (!geminiApiKey) {
+    throw new Error("Missing GEMINI_API_KEY");
+  }
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiApiKey}`;
+  type GeminiPart = { text?: string; fileData?: { fileUri: string } };
+  type GeminiContent = { role: string; parts: GeminiPart[] };
+  const contents: GeminiContent[] = input.history.map((message) => ({
+    role: message.role === "assistant" ? "model" : "user",
+    parts: [{ text: message.content }],
+  }));
+  const normalizedFileId = input.fileId.startsWith("files/")
+    ? input.fileId.slice("files/".length)
+    : input.fileId;
+  contents.push({
+    role: "user",
+    parts: [
+      { text: input.prompt },
+      {
+        fileData: {
+          fileUri: `https://generativelanguage.googleapis.com/files/${normalizedFileId}`,
+        },
+      },
+    ],
+  });
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: buildGeminiSystemInstruction() }],
+      },
+      contents,
+    }),
+  });
+  if (!response.ok) {
+    const message = await response.text().catch(() => "");
+    throw new Error(`Gemini error ${response.status}: ${message}`);
+  }
+  const data = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) {
+    throw new Error("Empty Gemini response");
+  }
+  return text.trim();
+};
+
 export const registerPapersRoutes = (
   app: FastifyInstance,
   repo: PapersRepository,
@@ -435,6 +516,7 @@ export const registerPapersRoutes = (
       pageNumber?: number;
       rects?: Array<{ x: number; y: number; width: number; height: number }>;
       noteText?: string;
+      highlightText?: string;
     };
     if (!body?.pageNumber || body.pageNumber < 1) {
       return reply.code(400).send({ message: "Invalid pageNumber" });
@@ -443,11 +525,13 @@ export const registerPapersRoutes = (
       return reply.code(400).send({ message: "Invalid rects" });
     }
 
+    const highlightText = body.highlightText?.trim();
     const highlight = await repo.createHighlight({
       paperId: id,
       pageNumber: body.pageNumber,
       rects: body.rects,
       noteText: body.noteText?.trim(),
+      highlightText: highlightText ? highlightText.slice(0, 2000) : undefined,
     });
     return reply.code(201).send({ highlight });
   });
@@ -471,6 +555,85 @@ export const registerPapersRoutes = (
       return reply.code(404).send({ message: "Highlight not found" });
     }
     return reply.code(201).send({ highlight });
+  });
+
+  app.post("/api/highlights/:highlightId/ask-ai", async (request, reply) => {
+    const { highlightId } = request.params as { highlightId: string };
+    const id = Number(highlightId);
+    if (!Number.isFinite(id)) {
+      return reply.code(400).send({ message: "Invalid highlightId" });
+    }
+    const body = request.body as { question?: string; highlightText?: string };
+    const question = body?.question?.trim();
+    if (!question) {
+      return reply.code(400).send({ message: "Missing question" });
+    }
+
+    const highlight = await repo.getHighlight(id);
+    if (!highlight) {
+      return reply.code(404).send({ message: "Highlight not found" });
+    }
+
+    const paper = await repo.getById(highlight.paperId);
+    if (!paper) {
+      return reply.code(404).send({ message: "Paper not found" });
+    }
+    if (!paper.geminiFileId) {
+      return reply.code(400).send({ message: "Missing Gemini file id" });
+    }
+
+    const highlightText = (
+      body.highlightText?.trim() ||
+      highlight.highlightText ||
+      ""
+    ).slice(0, 2000);
+    if (highlightText && !highlight.highlightText) {
+      await repo.updateHighlightText(id, highlightText);
+      highlight.highlightText = highlightText;
+    }
+
+    const history = (highlight.aiMessages ?? []).map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+
+    try {
+      const prompt = buildGeminiPrompt({
+        paperTitle: paper.title,
+        paperAuthors: paper.authors,
+        pdfPath: paper.pdfPath,
+        pageNumber: highlight.pageNumber,
+        highlightText,
+        question,
+      });
+      const answer = await askGemini({
+        fileId: paper.geminiFileId,
+        prompt,
+        history,
+      });
+
+      await repo.addHighlightAiMessage({
+        highlightId: id,
+        role: "user",
+        content: question,
+      });
+      await repo.addHighlightAiMessage({
+        highlightId: id,
+        role: "assistant",
+        content: answer,
+      });
+
+      const messages = await repo.listHighlightAiMessages(id);
+      return reply.send({ messages });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Gemini request failed";
+      request.log.error(
+        { err: error, highlightId: id, paperId: highlight.paperId },
+        "ask-ai failed",
+      );
+      return reply.code(502).send({ message });
+    }
   });
 
   app.get("/api/highlights/:highlightId", async (request, reply) => {
