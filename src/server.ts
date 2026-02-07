@@ -46,6 +46,14 @@ app.register(fastifyStatic, {
   prefix: "/",
 });
 
+app.get("/config.js", async (_request, reply) => {
+  const userName = process.env.TLDR_DEFAULT_USER_NAME || "user1";
+  const safeUserName = userName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  reply
+    .type("application/javascript")
+    .send(`window.TLDR_USER_NAME = "${safeUserName}";`);
+});
+
 const repo = process.env.TLDR_DB_PATH
   ? createSqlitePapersRepository(process.env.TLDR_DB_PATH)
   : createInMemoryPapersRepository();

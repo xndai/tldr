@@ -44,6 +44,8 @@ let pageViewportCache = new Map();
 let scrollRenderTimer = null;
 let currentPageElements = null;
 let lastVisibleLog = null;
+let isDraggingPopover = false;
+let dragStart = null;
 
 const setStatus = (message) => {
   statusEl.textContent = message;
@@ -143,7 +145,9 @@ const renderNotesList = (notes, aiMessages) => {
     noteList.appendChild(wrapper);
   });
   if (combined.length > 0) {
-    noteList.scrollTop = noteList.scrollHeight;
+    requestAnimationFrame(() => {
+      noteList.scrollTop = noteList.scrollHeight;
+    });
   }
 };
 
@@ -156,6 +160,47 @@ const positionPopover = (rect) => {
   notePopover.style.left = `${Math.max(margin, left)}px`;
   notePopover.style.top = `${Math.max(margin, top)}px`;
 };
+
+const clampPopover = (left, top) => {
+  const margin = 8;
+  const maxLeft = window.innerWidth - notePopover.offsetWidth - margin;
+  const maxTop = window.innerHeight - notePopover.offsetHeight - margin;
+  return {
+    left: Math.max(margin, Math.min(maxLeft, left)),
+    top: Math.max(margin, Math.min(maxTop, top)),
+  };
+};
+
+notePopover.addEventListener("mousedown", (event) => {
+  if (event.button !== 0) return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest("button, textarea, input, a, .note-popover__list")) return;
+  isDraggingPopover = true;
+  const rect = notePopover.getBoundingClientRect();
+  dragStart = {
+    offsetX: event.clientX - rect.left,
+    offsetY: event.clientY - rect.top,
+  };
+  notePopover.classList.add("note-popover--dragging");
+  event.preventDefault();
+});
+
+document.addEventListener("mousemove", (event) => {
+  if (!isDraggingPopover || !dragStart) return;
+  const nextLeft = event.clientX - dragStart.offsetX;
+  const nextTop = event.clientY - dragStart.offsetY;
+  const { left, top } = clampPopover(nextLeft, nextTop);
+  notePopover.style.left = `${left}px`;
+  notePopover.style.top = `${top}px`;
+});
+
+document.addEventListener("mouseup", () => {
+  if (!isDraggingPopover) return;
+  isDraggingPopover = false;
+  dragStart = null;
+  notePopover.classList.remove("note-popover--dragging");
+});
 
 const showPopoverForHighlight = (highlight, rect) => {
   renderNotesList(highlight.notes ?? [], highlight.aiMessages ?? []);

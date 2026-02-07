@@ -251,10 +251,15 @@ body {
   flex-direction: column;
   gap: 10px;
   box-sizing: border-box;
+  cursor: default;
 }
 
 .note-popover.hidden {
   display: none;
+}
+
+.note-popover.note-popover--dragging {
+  cursor: grabbing;
 }
 
 .note-popover__header {
