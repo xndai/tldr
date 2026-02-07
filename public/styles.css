@@ -259,13 +259,6 @@ body {
   font-weight: 600;
 }
 
-.note-popover__subheader {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-
 .note-popover__list {
   max-height: 180px;
   overflow-y: auto;
@@ -283,10 +276,6 @@ body {
   color: var(--ink);
   width: 100%;
   box-sizing: border-box;
-}
-
-.note-popover__list--ai {
-  max-height: 200px;
 }
 
 .note-popover__message {

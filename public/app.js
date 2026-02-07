@@ -10,7 +10,6 @@ const viewer = document.getElementById("viewer");
 const pagesContainer = document.getElementById("pdf-pages");
 const notePopover = document.getElementById("note-popover");
 const noteList = document.getElementById("note-list");
-const aiList = document.getElementById("ai-list");
 const noteInput = document.getElementById("note-input");
 const noteSave = document.getElementById("note-save");
 const noteAskAi = document.getElementById("note-ask-ai");
@@ -54,6 +53,10 @@ const debugUi = (...args) => {
   console.debug("[tldr-ui]", ...args);
 };
 
+if (!noteDelete) {
+  debugUi("noteDelete button not found");
+}
+
 const debugLog = (...args) => {
   if (DEBUG_RENDER) {
     const timestamp = new Date().toISOString();
@@ -76,7 +79,7 @@ const hidePopover = () => {
   if (noteDelete) {
     noteDelete.disabled = true;
   }
-  renderAiList([]);
+  renderNotesList([], []);
   renderHighlightsForAllPages();
 };
 
@@ -102,50 +105,46 @@ const closeAddModal = () => {
   addError.textContent = "";
 };
 
-const renderNotesList = (notes) => {
+const renderNotesList = (notes, aiMessages) => {
   noteList.innerHTML = "";
-  if (!notes.length) {
-    noteList.innerHTML = "<div class='note-popover__note'>No notes yet.</div>";
-    return;
-  }
-  const sortedNotes = [...notes].sort((a, b) => {
+  const noteItems = (notes ?? []).map((note) => ({
+    id: note.id,
+    role: "user",
+    text: note.noteText,
+    createdAt: note.createdAt,
+  }));
+  const aiItems = (aiMessages ?? []).map((message) => ({
+    id: message.id,
+    role: message.role,
+    text: message.content,
+    createdAt: message.createdAt,
+  }));
+  const combined = [...noteItems, ...aiItems].sort((a, b) => {
     const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
     const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
     return aTime - bTime;
   });
-  sortedNotes.forEach((note) => {
-    const item = document.createElement("div");
-    item.className = "note-popover__note";
+  combined.forEach((item) => {
+    const wrapper = document.createElement("div");
+    wrapper.className =
+      item.role === "assistant"
+        ? "note-popover__message note-popover__message--assistant"
+        : "note-popover__note";
     const author = document.createElement("div");
-    author.className = "note-popover__author";
-    author.textContent = defaultUserName;
+    author.className =
+      item.role === "assistant"
+        ? "note-popover__message-role"
+        : "note-popover__author";
+    author.textContent = item.role === "assistant" ? "AI" : defaultUserName;
     const body = document.createElement("div");
-    body.textContent = note.noteText;
-    item.appendChild(author);
-    item.appendChild(body);
-    noteList.appendChild(item);
+    body.textContent = item.text;
+    wrapper.appendChild(author);
+    wrapper.appendChild(body);
+    noteList.appendChild(wrapper);
   });
-};
-
-const renderAiList = (messages) => {
-  aiList.innerHTML = "";
-  if (!messages || messages.length === 0) {
-    aiList.innerHTML =
-      "<div class='note-popover__message'>No AI responses yet.</div>";
-    return;
+  if (combined.length > 0) {
+    noteList.scrollTop = noteList.scrollHeight;
   }
-  messages.forEach((message) => {
-    const item = document.createElement("div");
-    item.className = `note-popover__message note-popover__message--${message.role}`;
-    const role = document.createElement("div");
-    role.className = "note-popover__message-role";
-    role.textContent = message.role === "assistant" ? "AI" : defaultUserName;
-    const body = document.createElement("div");
-    body.textContent = message.content;
-    item.appendChild(role);
-    item.appendChild(body);
-    aiList.appendChild(item);
-  });
 };
 
 const positionPopover = (rect) => {
@@ -159,8 +158,7 @@ const positionPopover = (rect) => {
 };
 
 const showPopoverForHighlight = (highlight, rect) => {
-  renderNotesList(highlight.notes ?? []);
-  renderAiList(highlight.aiMessages ?? []);
+  renderNotesList(highlight.notes ?? [], highlight.aiMessages ?? []);
   activeHighlightId = highlight.id;
   pendingHighlight = null;
   debugUi("showPopoverForHighlight", { highlightId: highlight.id });
@@ -172,8 +170,7 @@ const showPopoverForHighlight = (highlight, rect) => {
 };
 
 const showPopoverForSelection = (selection, rect) => {
-  renderNotesList([]);
-  renderAiList([]);
+  renderNotesList([], []);
   activeHighlightId = null;
   pendingHighlight = selection;
   debugUi("showPopoverForSelection", {
@@ -674,7 +671,7 @@ const addNoteToHighlight = async (highlightId, noteText) => {
   const data = await response.json();
   const highlight = data.highlight;
   currentHighlights.set(highlight.id, highlight);
-  renderNotesList(highlight.notes ?? []);
+  renderNotesList(highlight.notes ?? [], highlight.aiMessages ?? []);
 };
 
 const askAiForHighlight = async (highlightId, question, highlightText) => {
@@ -819,7 +816,7 @@ noteAskAi.addEventListener("click", async () => {
     const highlight = currentHighlights.get(highlightId) || { id: highlightId };
     highlight.aiMessages = messages;
     currentHighlights.set(highlightId, highlight);
-    renderAiList(messages);
+    renderNotesList(highlight.notes ?? [], messages);
     noteInput.value = "";
     noteInput.focus();
   }
@@ -832,6 +829,18 @@ noteDelete.addEventListener("click", async () => {
   notePopover.classList.add("hidden");
   openConfirmModal(activeHighlightId);
 });
+
+noteDelete.addEventListener(
+  "click",
+  () => {
+    debugUi("noteDelete capture click", {
+      target: "note-delete",
+      activeHighlightId,
+      popoverHidden: notePopover.classList.contains("hidden"),
+    });
+  },
+  { capture: true },
+);
 
 confirmCancel.addEventListener("click", () => {
   debugUi("confirmCancel click");
@@ -919,6 +928,21 @@ document.addEventListener("click", (event) => {
   if (pendingHighlight && event.target.closest(".text-layer")) return;
   hidePopover();
 });
+
+document.addEventListener(
+  "click",
+  (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.id === "note-delete" || target.closest("#note-delete")) {
+      debugUi("document saw delete click", {
+        activeHighlightId,
+        popoverHidden: notePopover.classList.contains("hidden"),
+      });
+    }
+  },
+  { capture: true },
+);
 
 window.addEventListener("beforeunload", () => {
   const position = getCurrentPosition();
