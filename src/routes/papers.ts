@@ -309,7 +309,7 @@ Question: ${input.question}`;
 };
 
 const buildGeminiSystemInstruction = (): string =>
-  "You are a precise research assistant. Answer using plain sentences and short paragraphs only. Do not use markdown, bullet points, numbered lists, bold, italics, or special formatting. Base answers strictly on the provided PDF and highlighted text. If the answer cannot be found, say so plainly.";
+  "You are a precise research assistant. Answer using plain sentences and short paragraphs only. Do not use markdown, bullet points, numbered lists, bold, italics, or special formatting. Use the provided PDF and highlighted text as primary sources. If the paper does not define a term, you may use common background knowledge and clearly label it as general knowledge. If you cannot answer, say so plainly.";
 
 const askGemini = async (input: {
   fileId: string;
