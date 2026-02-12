@@ -13,6 +13,7 @@ import {
 export interface PapersRepository {
   list(query?: PaperSearchQuery): Promise<PaperListItem[]>;
   getById(paperId: PaperId): Promise<PaperDetail | null>;
+  listPapersForGeminiBackfill(): Promise<PaperDetail[]>;
   getReadingPosition(paperId: PaperId): Promise<ReadingPosition | null>;
   updateReadingPosition(position: ReadingPosition): Promise<void>;
   createPaper(input: CreatePaperInput): Promise<PaperDetail>;
@@ -24,6 +25,12 @@ export interface PapersRepository {
   ): Promise<HighlightAiMessage | null>;
   listHighlightAiMessages(highlightId: number): Promise<HighlightAiMessage[]>;
   updateHighlightText(highlightId: number, text: string): Promise<void>;
+  updateGeminiFileId(paperId: PaperId, geminiFileId: string): Promise<void>;
+  updateGeminiUpload(
+    paperId: PaperId,
+    geminiFileId: string,
+    uploadedAt: IsoTimestamp,
+  ): Promise<void>;
   getHighlight(highlightId: number): Promise<PaperHighlight | null>;
   deleteHighlight(highlightId: number): Promise<boolean>;
 }
@@ -125,7 +132,21 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
         lastViewedAt: paper.lastViewedAt,
         pdfPath: paper.pdfPath,
         geminiFileId: paper.geminiFileId,
+        lastGeminiUploadAt: paper.lastGeminiUploadAt,
       };
+    },
+
+    async listPapersForGeminiBackfill(): Promise<PaperDetail[]> {
+      return Array.from(papers.values()).map((paper) => ({
+        id: paper.id,
+        title: paper.title,
+        authors: paper.authors,
+        pageCount: paper.pageCount,
+        lastViewedAt: paper.lastViewedAt,
+        pdfPath: paper.pdfPath,
+        geminiFileId: paper.geminiFileId,
+        lastGeminiUploadAt: paper.lastGeminiUploadAt,
+      }));
     },
 
     async getReadingPosition(paperId: PaperId): Promise<ReadingPosition | null> {
@@ -161,7 +182,27 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
         lastViewedAt: record.lastViewedAt,
         pdfPath: record.pdfPath,
         geminiFileId: record.geminiFileId,
+        lastGeminiUploadAt: record.lastGeminiUploadAt,
       };
+    },
+
+    async updateGeminiFileId(paperId: PaperId, geminiFileId: string): Promise<void> {
+      const paper = papers.get(paperId);
+      if (!paper) return;
+      paper.geminiFileId = geminiFileId;
+      papers.set(paperId, paper);
+    },
+
+    async updateGeminiUpload(
+      paperId: PaperId,
+      geminiFileId: string,
+      uploadedAt: IsoTimestamp,
+    ): Promise<void> {
+      const paper = papers.get(paperId);
+      if (!paper) return;
+      paper.geminiFileId = geminiFileId;
+      paper.lastGeminiUploadAt = uploadedAt;
+      papers.set(paperId, paper);
     },
 
     async listHighlights(paperId: PaperId): Promise<PaperHighlight[]> {

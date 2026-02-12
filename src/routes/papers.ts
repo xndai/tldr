@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PapersRepository } from "../data/papers-repo.js";
+import { uploadPdfToGemini } from "../services/gemini.js";
 import {
   PaperId,
   PaperSearchQuery,
@@ -311,6 +312,42 @@ Question: ${input.question}`;
 const buildGeminiSystemInstruction = (): string =>
   "You are a precise research assistant. Answer using plain sentences and short paragraphs only. Do not use markdown, bullet points, numbered lists, bold, italics, or special formatting. Use the provided PDF and highlighted text as primary sources. If the paper does not define a term, you may use common background knowledge and clearly label it as general knowledge. If you cannot answer, say so plainly.";
 
+const createPaperWithGemini = async (input: {
+  repo: PapersRepository;
+  buffer: Buffer;
+  pdfPath: string;
+  title: string;
+  authors: string[];
+  pageCount?: number;
+  log: FastifyInstance["log"];
+}) => {
+  const paper = await input.repo.createPaper({
+    title: input.title,
+    authors: input.authors,
+    pageCount: input.pageCount,
+    pdfPath: input.pdfPath,
+  });
+
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      const geminiFileId = await uploadPdfToGemini(input.buffer, input.pdfPath);
+      await input.repo.updateGeminiUpload(
+        paper.id,
+        geminiFileId,
+        new Date().toISOString(),
+      );
+      paper.geminiFileId = geminiFileId;
+    } catch (error) {
+      input.log.error(
+        { err: error, paperId: paper.id },
+        "Gemini upload failed during import",
+      );
+    }
+  }
+
+  return paper;
+};
+
 const askGemini = async (input: {
   fileId: string;
   prompt: string;
@@ -426,11 +463,14 @@ export const registerPapersRoutes = (
       buffer,
       pdfPath,
     );
-    const paper = await repo.createPaper({
+    const paper = await createPaperWithGemini({
+      repo,
+      buffer,
+      pdfPath,
       title,
       authors,
       pageCount,
-      pdfPath,
+      log: request.log,
     });
     return reply.code(201).send({ paper });
   });
@@ -492,11 +532,14 @@ export const registerPapersRoutes = (
       targetName,
     );
 
-    const paper = await repo.createPaper({
+    const paper = await createPaperWithGemini({
+      repo,
+      buffer,
+      pdfPath: targetName,
       title,
       authors,
       pageCount,
-      pdfPath: targetName,
+      log: request.log,
     });
 
     return reply.code(201).send({ paper });

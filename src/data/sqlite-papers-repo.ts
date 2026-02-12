@@ -39,6 +39,7 @@ const ensureSchema = (db: Database.Database): void => {
       page_count INTEGER,
       pdf_path TEXT NOT NULL,
       gemini_file_id TEXT,
+      last_gemini_upload_at TEXT,
       last_viewed_at TEXT,
       last_page INTEGER,
       last_scroll_y REAL,
@@ -83,6 +84,10 @@ const ensureSchema = (db: Database.Database): void => {
 
   if (!hasColumn(db, "paper_highlights", "highlight_text")) {
     db.exec(`ALTER TABLE paper_highlights ADD COLUMN highlight_text TEXT;`);
+  }
+
+  if (!hasColumn(db, "papers", "last_gemini_upload_at")) {
+    db.exec(`ALTER TABLE papers ADD COLUMN last_gemini_upload_at TEXT;`);
   }
 };
 
@@ -153,7 +158,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
 
     async getById(paperId: PaperId): Promise<PaperDetail | null> {
       const stmt = db.prepare(
-        `SELECT id, title, authors, page_count, last_viewed_at, pdf_path, gemini_file_id FROM papers WHERE id = ?`,
+        `SELECT id, title, authors, page_count, last_viewed_at, pdf_path, gemini_file_id, last_gemini_upload_at FROM papers WHERE id = ?`,
       );
       const row = stmt.get(paperId) as
         | {
@@ -164,6 +169,7 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
             last_viewed_at: IsoTimestamp | null;
             pdf_path: string;
             gemini_file_id: string | null;
+            last_gemini_upload_at: IsoTimestamp | null;
           }
         | undefined;
       if (!row) return null;
@@ -175,7 +181,35 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         lastViewedAt: row.last_viewed_at ?? undefined,
         pdfPath: row.pdf_path,
         geminiFileId: row.gemini_file_id ?? undefined,
+        lastGeminiUploadAt: row.last_gemini_upload_at ?? undefined,
       };
+    },
+
+    async listPapersForGeminiBackfill(): Promise<PaperDetail[]> {
+      const rows = db
+        .prepare(
+          `SELECT id, title, authors, page_count, last_viewed_at, pdf_path, gemini_file_id, last_gemini_upload_at FROM papers`,
+        )
+        .all() as Array<{
+        id: number;
+        title: string;
+        authors: string | null;
+        page_count: number | null;
+        last_viewed_at: IsoTimestamp | null;
+        pdf_path: string;
+        gemini_file_id: string | null;
+        last_gemini_upload_at: IsoTimestamp | null;
+      }>;
+      return rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        authors: parseAuthors(row.authors),
+        pageCount: row.page_count ?? undefined,
+        lastViewedAt: row.last_viewed_at ?? undefined,
+        pdfPath: row.pdf_path,
+        geminiFileId: row.gemini_file_id ?? undefined,
+        lastGeminiUploadAt: row.last_gemini_upload_at ?? undefined,
+      }));
     },
 
     async getReadingPosition(paperId: PaperId): Promise<ReadingPosition | null> {
@@ -250,6 +284,26 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
         lastViewedAt: now,
         pdfPath: input.pdfPath,
       };
+    },
+
+    async updateGeminiFileId(
+      paperId: PaperId,
+      geminiFileId: string,
+    ): Promise<void> {
+      db.prepare(`UPDATE papers SET gemini_file_id = ? WHERE id = ?`).run(
+        geminiFileId,
+        paperId,
+      );
+    },
+
+    async updateGeminiUpload(
+      paperId: PaperId,
+      geminiFileId: string,
+      uploadedAt: IsoTimestamp,
+    ): Promise<void> {
+      db.prepare(
+        `UPDATE papers SET gemini_file_id = ?, last_gemini_upload_at = ? WHERE id = ?`,
+      ).run(geminiFileId, uploadedAt, paperId);
     },
 
     async listHighlights(paperId: PaperId): Promise<PaperHighlight[]> {

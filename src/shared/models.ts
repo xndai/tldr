@@ -30,6 +30,7 @@ export interface PaperListItem {
 export interface PaperDetail extends PaperListItem {
   pdfPath: string;
   geminiFileId?: string;
+  lastGeminiUploadAt?: IsoTimestamp;
 }
 
 export interface PaperSearchQuery {
