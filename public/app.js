@@ -46,6 +46,8 @@ let currentPageElements = null;
 let lastVisibleLog = null;
 let isDraggingPopover = false;
 let dragStart = null;
+let pendingHighlightToken = 0;
+let pendingHighlightCancelToken = 0;
 
 const setStatus = (message) => {
   statusEl.textContent = message;
@@ -225,7 +227,7 @@ const showPopoverForSelection = (selection, rect) => {
   renderHighlightsForPage(selection.pageNumber);
   positionPopover(rect);
   if (noteDelete) {
-    noteDelete.disabled = true;
+    noteDelete.disabled = false;
   }
   noteInput.focus();
   suppressCloseOnce = true;
@@ -670,6 +672,7 @@ const getSelectionData = () => {
 
 const createHighlight = async (selection, noteText, options = {}) => {
   if (!currentPaperId) return;
+  const token = pendingHighlightToken;
   const showPopover = options.showPopover !== false;
   debugUi("createHighlight", {
     paperId: currentPaperId,
@@ -693,6 +696,16 @@ const createHighlight = async (selection, noteText, options = {}) => {
   }
   const data = await response.json();
   const highlight = data.highlight;
+  if (token !== pendingHighlightToken) {
+    return null;
+  }
+  if (token === pendingHighlightCancelToken) {
+    pendingHighlightCancelToken = 0;
+    await fetch(`/api/highlights/${highlight.id}`, { method: "DELETE" }).catch(
+      () => undefined,
+    );
+    return null;
+  }
   currentHighlights.set(highlight.id, highlight);
   pendingHighlight = null;
   activeHighlightId = highlight.id;
@@ -785,11 +798,15 @@ viewer.addEventListener("mouseup", () => {
   if (!selection) return;
   showPopoverForSelection(selection, selection.anchorRect);
   pendingHighlight = selection;
+  pendingHighlightToken += 1;
+  pendingHighlightCancelToken = 0;
+  const token = pendingHighlightToken;
   pendingHighlightCreate = createHighlight(selection, "", {
     showPopover: false,
   })
     .then((highlight) => {
       if (!highlight) return;
+      if (token !== pendingHighlightToken) return;
       currentHighlights.set(highlight.id, highlight);
     })
     .catch(() => {
@@ -869,6 +886,14 @@ noteAskAi.addEventListener("click", async () => {
 });
 
 noteDelete.addEventListener("click", async () => {
+  if (!activeHighlightId && pendingHighlight) {
+    debugUi("noteDelete cancel pending highlight");
+    pendingHighlightCancelToken = pendingHighlightToken;
+    pendingHighlight = null;
+    hidePopover();
+    renderHighlightsForAllPages();
+    return;
+  }
   if (!activeHighlightId) return;
   debugUi("noteDelete click", { highlightId: activeHighlightId });
   notePopover.classList.add("hidden");
