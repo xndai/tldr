@@ -23,6 +23,8 @@ TLDR is a web app for browsing, searching, and taking notes on academic papers s
 - `TLDR_SERVICE_ROOT`: deploy destination used by `deploy.sh`.
 - `GEMINI_API_KEY`: Gemini API key (can be loaded from `.env`).
 - `GROBID_URL`: GROBID endpoint used for metadata extraction when configured.
+ 
+An `.env.example` file in the repo root shows a minimal local setup using relative paths.
 
 ## Local Development
 
