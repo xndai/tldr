@@ -92,6 +92,13 @@ If the project uses Node tooling, document commands like:
 
 Replace these with the actual commands once tooling is added.
 
+## Release Workflow
+
+After any code change, always run:
+
+- `npm run build`
+- `./deploy.sh`
+
 ## Coding Style & Naming Conventions
 
 Keep code consistent and easy to scan:

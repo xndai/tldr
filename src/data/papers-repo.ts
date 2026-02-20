@@ -17,6 +17,7 @@ export interface PapersRepository {
   getReadingPosition(paperId: PaperId): Promise<ReadingPosition | null>;
   updateReadingPosition(position: ReadingPosition): Promise<void>;
   createPaper(input: CreatePaperInput): Promise<PaperDetail>;
+  deletePaper(paperId: PaperId): Promise<boolean>;
   listHighlights(paperId: PaperId): Promise<PaperHighlight[]>;
   createHighlight(input: CreateHighlightInput): Promise<PaperHighlight>;
   addHighlightNote(input: AddHighlightNoteInput): Promise<PaperHighlight | null>;
@@ -184,6 +185,19 @@ export const createInMemoryPapersRepository = (): PapersRepository => {
         geminiFileId: record.geminiFileId,
         lastGeminiUploadAt: record.lastGeminiUploadAt,
       };
+    },
+
+    async deletePaper(paperId: PaperId): Promise<boolean> {
+      const exists = papers.has(paperId);
+      if (!exists) return false;
+      papers.delete(paperId);
+      positions.delete(paperId);
+      for (const [highlightId, highlight] of highlights.entries()) {
+        if (highlight.paperId === paperId) {
+          highlights.delete(highlightId);
+        }
+      }
+      return true;
     },
 
     async updateGeminiFileId(paperId: PaperId, geminiFileId: string): Promise<void> {

@@ -30,6 +30,10 @@ export interface CreatePaperResponse {
   paper: PaperDetail;
 }
 
+export interface DeletePaperResponse {
+  deleted: boolean;
+}
+
 export interface CreateHighlightRequest {
   pageNumber: number;
   rects: HighlightRect[];
@@ -73,6 +77,7 @@ export interface PapersService {
   listPapers(query?: PaperSearchQuery): Promise<ListPapersResponse>;
   getPaper(paperId: PaperId): Promise<GetPaperResponse>;
   createPaper(request: CreatePaperRequest): Promise<CreatePaperResponse>;
+  deletePaper(paperId: PaperId): Promise<DeletePaperResponse>;
   listHighlights(paperId: PaperId): Promise<ListHighlightsResponse>;
   createHighlight(
     paperId: PaperId,
@@ -100,6 +105,7 @@ export const PapersApiRoutes = {
   detail: "GET /api/papers/:paperId",
   file: "GET /api/papers/:paperId/file",
   create: "POST /api/papers",
+  delete: "DELETE /api/papers/:paperId",
   listHighlights: "GET /api/papers/:paperId/highlights",
   createHighlight: "POST /api/papers/:paperId/highlights",
   getHighlight: "GET /api/highlights/:highlightId",

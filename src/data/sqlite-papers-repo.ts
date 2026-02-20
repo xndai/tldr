@@ -286,6 +286,11 @@ export const createSqlitePapersRepository = (dbPath: string): PapersRepository =
       };
     },
 
+    async deletePaper(paperId: PaperId): Promise<boolean> {
+      const info = db.prepare(`DELETE FROM papers WHERE id = ?`).run(paperId);
+      return info.changes > 0;
+    },
+
     async updateGeminiFileId(
       paperId: PaperId,
       geminiFileId: string,

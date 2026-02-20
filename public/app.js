@@ -16,6 +16,8 @@ const noteAskAi = document.getElementById("note-ask-ai");
 const noteDelete = document.getElementById("note-delete");
 const defaultUserName = window.TLDR_USER_NAME || "user1";
 const confirmModal = document.getElementById("confirm-modal");
+const confirmTitle = document.getElementById("confirm-title");
+const confirmBody = document.getElementById("confirm-body");
 const confirmCancel = document.getElementById("confirm-cancel");
 const confirmDelete = document.getElementById("confirm-delete");
 const addModal = document.getElementById("add-modal");
@@ -24,7 +26,7 @@ const addUrlInput = document.getElementById("add-url");
 const addCancel = document.getElementById("add-cancel");
 const addConfirm = document.getElementById("add-confirm");
 const addError = document.getElementById("add-error");
-let pendingDeleteId = null;
+let pendingDelete = null;
 
 const currentScale = 1.8;
 const deviceScale = window.devicePixelRatio || 1;
@@ -87,13 +89,24 @@ const hidePopover = () => {
   renderHighlightsForAllPages();
 };
 
-const openConfirmModal = (highlightId) => {
-  pendingDeleteId = highlightId;
+const openConfirmModal = (config) => {
+  pendingDelete = {
+    type: config.type,
+    id: config.id,
+  };
+  if (confirmTitle) {
+    confirmTitle.textContent = config.title;
+  }
+  if (confirmBody) {
+    confirmBody.textContent = config.body;
+  }
+  confirmDelete.textContent = config.confirmText || "Delete";
   confirmModal.classList.remove("hidden");
 };
 
 const closeConfirmModal = () => {
-  pendingDeleteId = null;
+  pendingDelete = null;
+  confirmDelete.textContent = "Delete";
   confirmModal.classList.add("hidden");
 };
 
@@ -286,6 +299,22 @@ const renderList = (items) => {
       <div class="paper-card__meta">${formatAuthors(paper.authors)}</div>
       <div class="paper-card__meta">${paper.pageCount ? `${paper.pageCount} pages` : ""}</div>
     `;
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "paper-card__delete";
+    deleteButton.setAttribute("aria-label", "Delete paper");
+    deleteButton.textContent = "X";
+    deleteButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openConfirmModal({
+        type: "paper",
+        id: paper.id,
+        title: "Delete paper?",
+        body: "Deleting a paper would also delete all notes associated with the paper.",
+        confirmText: "Yes",
+      });
+    });
+    card.appendChild(deleteButton);
     card.addEventListener("click", () => selectPaper(paper.id, card));
     listContainer.appendChild(card);
   });
@@ -897,7 +926,13 @@ noteDelete.addEventListener("click", async () => {
   if (!activeHighlightId) return;
   debugUi("noteDelete click", { highlightId: activeHighlightId });
   notePopover.classList.add("hidden");
-  openConfirmModal(activeHighlightId);
+  openConfirmModal({
+    type: "highlight",
+    id: activeHighlightId,
+    title: "Delete highlight?",
+    body: "This will remove the highlight and all of its notes.",
+    confirmText: "Delete",
+  });
 });
 
 noteDelete.addEventListener(
@@ -914,31 +949,70 @@ noteDelete.addEventListener(
 
 confirmCancel.addEventListener("click", () => {
   debugUi("confirmCancel click");
+  const wasHighlight = pendingDelete?.type === "highlight";
   closeConfirmModal();
-  notePopover.classList.remove("hidden");
-  noteInput.focus();
+  if (wasHighlight) {
+    notePopover.classList.remove("hidden");
+    noteInput.focus();
+  }
 });
 
 confirmDelete.addEventListener("click", async () => {
-  if (!pendingDeleteId) return;
-  debugUi("confirmDelete click", { highlightId: pendingDeleteId });
-  const response = await fetch(`/api/highlights/${pendingDeleteId}`, {
-    method: "DELETE",
-  });
-  if (!response.ok) {
-    const payload = await response.text().catch(() => "");
-    debugUi("confirmDelete failed", {
-      status: response.status,
-      payload,
+  if (!pendingDelete) return;
+  if (pendingDelete.type === "highlight") {
+    debugUi("confirmDelete click", { highlightId: pendingDelete.id });
+    const response = await fetch(`/api/highlights/${pendingDelete.id}`, {
+      method: "DELETE",
     });
-    setStatus("Unable to delete highlight.");
+    if (!response.ok) {
+      const payload = await response.text().catch(() => "");
+      debugUi("confirmDelete failed", {
+        status: response.status,
+        payload,
+      });
+      setStatus("Unable to delete highlight.");
+      closeConfirmModal();
+      notePopover.classList.remove("hidden");
+      return;
+    }
+    currentHighlights.delete(pendingDelete.id);
     closeConfirmModal();
-    notePopover.classList.remove("hidden");
+    hidePopover();
     return;
   }
-  currentHighlights.delete(pendingDeleteId);
-  closeConfirmModal();
-  hidePopover();
+
+  if (pendingDelete.type === "paper") {
+    debugUi("confirmDelete click", { paperId: pendingDelete.id });
+    const response = await fetch(`/api/papers/${pendingDelete.id}`, {
+      method: "DELETE",
+    });
+    if (!response.ok) {
+      const payload = await response.text().catch(() => "");
+      debugUi("confirmDelete failed", {
+        status: response.status,
+        payload,
+      });
+      setStatus("Unable to delete paper.");
+      closeConfirmModal();
+      return;
+    }
+    if (currentPaperId === pendingDelete.id) {
+      currentPaperId = null;
+      currentPdf = null;
+      currentReadingPosition = null;
+      currentHighlights = new Map();
+      lastSentPosition = null;
+      pagesContainer.innerHTML = "";
+      hidePopover();
+      setStatus("Select a paper.");
+    }
+    closeConfirmModal();
+    const data = await fetchPapers(searchInput.value.trim()).catch(() => null);
+    if (data?.items) {
+      renderList(data.items);
+    }
+    return;
+  }
 });
 
 confirmModal.addEventListener("click", (event) => {

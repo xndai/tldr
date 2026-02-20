@@ -705,6 +705,45 @@ export const registerPapersRoutes = (
     return reply.send({ deleted: true });
   });
 
+  app.delete("/api/papers/:paperId", async (request, reply) => {
+    const { paperId } = request.params as { paperId: string };
+    const id = parsePaperId(paperId);
+    const paper = await repo.getById(id);
+    if (!paper) {
+      return reply.code(404).send({ message: "Paper not found" });
+    }
+
+    const root = path.resolve(options.papersRoot);
+    const resolvedPath = path.resolve(root, paper.pdfPath);
+    if (!resolvedPath.startsWith(root + path.sep)) {
+      return reply.code(400).send({ message: "Invalid pdf path" });
+    }
+
+    const stat = await fs.promises.stat(resolvedPath).catch(() => null);
+    if (stat && !stat.isFile()) {
+      return reply.code(400).send({ message: "PDF path is not a file" });
+    }
+    if (stat?.isFile()) {
+      try {
+        await fs.promises.unlink(resolvedPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          request.log.error(
+            { err: error, paperId: id, pdfPath: paper.pdfPath },
+            "delete paper file failed",
+          );
+          return reply.code(500).send({ message: "Failed to delete PDF file" });
+        }
+      }
+    }
+
+    const deleted = await repo.deletePaper(id);
+    if (!deleted) {
+      return reply.code(404).send({ message: "Paper not found" });
+    }
+    return reply.send({ deleted: true });
+  });
+
   app.get("/api/papers/:paperId/file", async (request, reply) => {
     const { paperId } = request.params as { paperId: string };
     const id = parsePaperId(paperId);
