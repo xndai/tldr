@@ -1,30 +1,66 @@
 # TLDR
 
-TLDR is a web app for browsing, searching, and taking notes on academic papers stored as PDFs. This repo currently contains the backend API scaffold (Fastify + SQLite) for the Stage 1 MVP.
+TLDR is a web app for browsing, searching, reading, and annotating academic PDFs.
 
-## Features (Stage 1)
+This repository contains the running backend service (Fastify + SQLite) and the web UI served by that backend.
 
-- Split view UI support: list of papers + PDF reader.
-- Searchable paper list (title/author/filename).
-- Resume reading from last page + normalized scroll position.
-- PDF streaming endpoint with range requests.
+## What It Does
+
+- Split-view reading UI: paper list on the left, PDF reader on the right.
+- Search papers by title, author, or keyword.
+- Restore reading position (page + normalized scroll).
+- Stream PDFs with HTTP range support.
+- Create highlights and notes.
+- Ask AI questions about a highlight and keep the conversation history.
+- Delete highlights and delete papers (including associated notes/highlights and on-disk PDF file).
+- Import PDFs from URLs.
+
+## Metadata Pipeline
+
+When a paper is added/imported, TLDR extracts metadata using a layered approach:
+
+1. GROBID header parsing (if `GROBID_URL` is configured).
+2. Embedded PDF metadata (`dc:title`, `dc:creator`, etc.).
+3. First-page text/layout heuristics.
+4. Filename fallback.
+
+This improves title/author quality across mixed PDF sources.
+
+## Gemini Files Integration
+
+TLDR can upload PDFs to Gemini Files and store `gemini_file_id` per paper.
+
+- `POST /api/highlights/:highlightId/ask-ai` uses the stored Gemini file ID plus highlight context.
+- Background backfill periodically uploads missing/stale papers when `GEMINI_API_KEY` is present.
+- Use `npm run gemini:upload` to backfill existing records manually.
 
 ## Requirements
 
 - Node.js (LTS recommended)
 - SQLite (embedded via `better-sqlite3`)
+- Optional: GROBID service (for higher-quality metadata extraction)
+- Optional: Gemini API key (for AI and Gemini Files)
 
 ## Environment Variables
 
-- `TLDR_DB_PATH`: SQLite file path (example: `$TLDR_SERVICE_ROOT/data/tldr.sqlite`).
-- `TLDR_DOCUMENT_ROOT`: service root used to resolve relative PDF paths.
+- `TLDR_SERVICE_ROOT`: service root; also used to find `.env`.
+- `TLDR_DB_PATH`: SQLite DB file path (example: `./data/tldr.sqlite`).
+- `TLDR_DOCUMENT_ROOT`: root folder used to resolve stored `pdf_path` values.
 - `TLDR_PORT`: API server port (default: `3000`).
 - `TLDR_HOST`: bind address (default: `0.0.0.0`).
-- `TLDR_SERVICE_ROOT`: deploy destination used by `deploy.sh`.
-- `GEMINI_API_KEY`: Gemini API key (can be loaded from `.env`).
-- `GROBID_URL`: GROBID endpoint used for metadata extraction when configured.
- 
-An `.env.example` file in the repo root shows a minimal local setup using relative paths.
+- `TLDR_DEFAULT_USER_NAME`: display name in notes UI.
+- `GROBID_URL`: GROBID endpoint (example: `http://localhost:8070`).
+- `GEMINI_API_KEY`: Gemini API key.
+- `GEMINI_MODEL`: Gemini model name (default: `gemini-2.5-flash`).
+- `GEMINI_BACKFILL_INTERVAL_MINUTES`: background upload interval.
+
+Use `.env.example` as the baseline local config:
+
+```env
+TLDR_SERVICE_ROOT=.
+TLDR_DB_PATH=./data/tldr.sqlite
+TLDR_DOCUMENT_ROOT=./data/papers
+```
 
 ## Local Development
 
@@ -52,63 +88,42 @@ On first deploy (or when dependencies change), `deploy.sh` runs `npm ci --omit=d
 
 ```bash
 cd "$TLDR_SERVICE_ROOT"
-export TLDR_DB_PATH="$TLDR_SERVICE_ROOT/data/tldr.sqlite"
-export TLDR_DOCUMENT_ROOT="$TLDR_SERVICE_ROOT"
-export TLDR_PORT=3000
 node dist/server.js
 ```
 
-## Web UI
+The server loads `.env` from:
 
-The backend serves a simple split-view UI at `http://localhost:3000/`. It calls the API endpoints directly and uses PDF.js via CDN.
+1. `$TLDR_SERVICE_ROOT/.env` (if `TLDR_SERVICE_ROOT` is set)
+2. `./.env` (current working directory)
+3. module root `.env`
 
-## Add a Paper
+## Scripts
 
-1) Copy a PDF into `"$TLDR_SERVICE_ROOT/data/papers"`.
-2) Register it via the API:
-
-```bash
-curl -X POST http://localhost:3000/api/papers \
-  -H "Content-Type: application/json" \
-  -d '{"pdfPath":"data/papers/your.pdf"}'
-```
-
-## Reindex Metadata
-
-If older entries used filenames as titles, re-run metadata extraction:
-
-```bash
-export TLDR_DB_PATH="/home/dexi/services/tldr/data/tldr.sqlite"
-export TLDR_DOCUMENT_ROOT="/home/dexi/services/tldr/data/papers"
-npm run reindex:metadata
-```
-
-## Upload PDFs to Gemini File Store
-
-Populate `gemini_file_id` for existing papers:
-
-```bash
-export TLDR_DB_PATH="/home/dexi/services/tldr/data/tldr.sqlite"
-export TLDR_DOCUMENT_ROOT="/home/dexi/services/tldr/data/papers"
-export GEMINI_API_KEY="your_key_here"
-npm run gemini:upload
-```
+- `npm run dev`: run server in watch mode.
+- `npm run build`: compile TypeScript to `dist/`.
+- `npm run start`: run compiled server.
+- `npm run reindex:metadata`: re-extract and refresh metadata.
+- `npm run gemini:upload`: upload PDFs and populate `gemini_file_id`.
+- `npm run notes:clear`: clear stored notes/highlights data.
+- `npm run migrate:gemini-id`: run Gemini ID migration script.
 
 ## API Endpoints
 
-- `GET /api/papers?q=...`: list/search papers.
-- `GET /api/papers/:paperId`: paper details + last reading position.
+- `GET /api/papers?q=...&sort=last_viewed`: list/search papers.
+- `GET /api/papers/:paperId`: paper details + reading position.
 - `PUT /api/papers/:paperId/reading-position`: update reading position.
-- `GET /api/papers/:paperId/file`: stream the PDF.
-- `POST /api/papers`: add a paper by relative path.
-
-Example search with spaces:
-
-```bash
-curl "http://localhost:3000/api/papers?q=large%20language%20models"
-```
+- `POST /api/papers`: add a paper from an existing relative `pdfPath`.
+- `POST /api/papers/import`: download/import a paper from URL.
+- `DELETE /api/papers/:paperId`: delete paper + related data + PDF file.
+- `GET /api/papers/:paperId/file`: stream PDF.
+- `GET /api/papers/:paperId/highlights`: list highlights for a paper.
+- `POST /api/papers/:paperId/highlights`: create a highlight.
+- `GET /api/highlights/:highlightId`: get one highlight.
+- `DELETE /api/highlights/:highlightId`: delete one highlight.
+- `POST /api/highlights/:highlightId/notes`: add note to highlight.
+- `POST /api/highlights/:highlightId/ask-ai`: ask AI using highlight + Gemini file.
 
 ## Notes
 
-- PDF paths are stored relative to `TLDR_DOCUMENT_ROOT`.
-- `last_scroll_y` is normalized 0..1 within the last viewed page.
+- `pdf_path` values are resolved relative to `TLDR_DOCUMENT_ROOT`.
+- `last_scroll_y` is normalized to `0..1` within the last viewed page.
