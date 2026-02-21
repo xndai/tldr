@@ -266,6 +266,8 @@ body {
 
 .note-popover {
   position: fixed;
+  --note-list-max-height: 120px;
+  --note-input-min-height: 64px;
   min-width: 240px;
   width: 640px;
   max-width: calc(100vw - 24px);
@@ -283,6 +285,16 @@ body {
   cursor: default;
 }
 
+.note-popover.note-popover--medium {
+  --note-list-max-height: 180px;
+  --note-input-min-height: 84px;
+}
+
+.note-popover.note-popover--large {
+  --note-list-max-height: 260px;
+  --note-input-min-height: 110px;
+}
+
 .note-popover.hidden {
   display: none;
 }
@@ -296,7 +308,7 @@ body {
 }
 
 .note-popover__list {
-  max-height: 180px;
+  max-height: var(--note-list-max-height);
   overflow-y: auto;
   font-size: 16px;
   color: var(--muted);
@@ -360,7 +372,7 @@ body {
 }
 
 .note-popover__input {
-  min-height: 80px;
+  min-height: var(--note-input-min-height);
   border-radius: 10px;
   border: 1px solid rgba(20, 22, 24, 0.12);
   padding: 8px;

@@ -50,6 +50,11 @@ let isDraggingPopover = false;
 let dragStart = null;
 let pendingHighlightToken = 0;
 let pendingHighlightCancelToken = 0;
+const NOTE_POPOVER_SIZE_CLASSES = [
+  "note-popover--small",
+  "note-popover--medium",
+  "note-popover--large",
+];
 
 const setStatus = (message) => {
   statusEl.textContent = message;
@@ -122,6 +127,18 @@ const closeAddModal = () => {
   addError.textContent = "";
 };
 
+const applyNotePopoverSize = (items) => {
+  const totalLength = items.reduce((sum, item) => sum + (item.text?.length ?? 0), 0);
+  let sizeClass = "note-popover--small";
+  if (totalLength > 500) {
+    sizeClass = "note-popover--large";
+  } else if (totalLength > 200) {
+    sizeClass = "note-popover--medium";
+  }
+  notePopover.classList.remove(...NOTE_POPOVER_SIZE_CLASSES);
+  notePopover.classList.add(sizeClass);
+};
+
 const renderNotesList = (notes, aiMessages) => {
   noteList.innerHTML = "";
   const noteItems = (notes ?? []).map((note) => ({
@@ -170,6 +187,13 @@ const renderNotesList = (notes, aiMessages) => {
     wrapper.appendChild(body);
     noteList.appendChild(wrapper);
   });
+  applyNotePopoverSize(combined);
+  if (!notePopover.classList.contains("hidden")) {
+    const rect = notePopover.getBoundingClientRect();
+    const { left, top } = clampPopover(rect.left, rect.top);
+    notePopover.style.left = `${left}px`;
+    notePopover.style.top = `${top}px`;
+  }
   if (combined.length > 0) {
     requestAnimationFrame(() => {
       noteList.scrollTop = noteList.scrollHeight;
