@@ -129,12 +129,14 @@ const renderNotesList = (notes, aiMessages) => {
     role: "user",
     text: note.noteText,
     createdAt: note.createdAt,
+    pending: false,
   }));
   const aiItems = (aiMessages ?? []).map((message) => ({
     id: message.id,
     role: message.role,
-    text: message.content,
+    text: message.content ?? "",
     createdAt: message.createdAt,
+    pending: Boolean(message.pending),
   }));
   const combined = [...noteItems, ...aiItems].sort((a, b) => {
     const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
@@ -154,7 +156,16 @@ const renderNotesList = (notes, aiMessages) => {
         : "note-popover__author";
     author.textContent = item.role === "assistant" ? "AI" : defaultUserName;
     const body = document.createElement("div");
-    body.textContent = item.text;
+    if (item.pending && item.role === "assistant") {
+      body.className = "note-popover__typing";
+      body.textContent = "Thinking";
+      const dots = document.createElement("span");
+      dots.className = "note-popover__typing-dots";
+      dots.textContent = "...";
+      body.appendChild(dots);
+    } else {
+      body.textContent = item.text;
+    }
     wrapper.appendChild(author);
     wrapper.appendChild(body);
     noteList.appendChild(wrapper);
@@ -902,14 +913,40 @@ noteAskAi.addEventListener("click", async () => {
     noteAskAi.disabled = false;
     return;
   }
+  const highlight = currentHighlights.get(highlightId) || {
+    id: highlightId,
+    notes: [],
+    aiMessages: [],
+  };
+  const now = new Date().toISOString();
+  const optimisticMessages = [
+    ...(highlight.aiMessages ?? []),
+    {
+      id: `optimistic-user-${Date.now()}`,
+      role: "user",
+      content: question,
+      createdAt: now,
+    },
+    {
+      id: `optimistic-ai-${Date.now()}`,
+      role: "assistant",
+      content: "",
+      createdAt: now,
+      pending: true,
+    },
+  ];
+  renderNotesList(highlight.notes ?? [], optimisticMessages);
+  noteInput.value = "";
+  noteInput.focus();
+
   const messages = await askAiForHighlight(highlightId, question, highlightText);
   if (messages) {
     const highlight = currentHighlights.get(highlightId) || { id: highlightId };
     highlight.aiMessages = messages;
     currentHighlights.set(highlightId, highlight);
     renderNotesList(highlight.notes ?? [], messages);
-    noteInput.value = "";
-    noteInput.focus();
+  } else {
+    renderNotesList(highlight.notes ?? [], highlight.aiMessages ?? []);
   }
   noteAskAi.disabled = false;
 });

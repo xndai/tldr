@@ -345,6 +345,20 @@ body {
   margin-bottom: 4px;
 }
 
+.note-popover__typing {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-style: italic;
+}
+
+.note-popover__typing-dots {
+  display: inline-block;
+  width: 1.2em;
+  overflow: hidden;
+  animation: typing-dots 1s steps(4, end) infinite;
+}
+
 .note-popover__input {
   min-height: 80px;
   border-radius: 10px;
@@ -464,6 +478,15 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes typing-dots {
+  0% {
+    width: 0;
+  }
+  100% {
+    width: 1.2em;
   }
 }
 
