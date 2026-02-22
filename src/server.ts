@@ -33,6 +33,8 @@ console.info(
     serviceRoot: process.env.TLDR_SERVICE_ROOT || null,
     envFile: loadedEnv || null,
     hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
+    hasGrobidUrl: Boolean(process.env.GROBID_URL),
+    grobidUrl: process.env.GROBID_URL || null,
   }),
 );
 
