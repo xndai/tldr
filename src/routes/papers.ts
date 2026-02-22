@@ -51,6 +51,31 @@ const parseAuthors = (raw: string | undefined): string[] => {
     .filter((value) => value.length > 0);
 };
 
+const parseFallbackAuthors = (raw: string | undefined): string[] => {
+  if (!raw) return [];
+  const normalized = raw
+    .replace(/\s+and\s+/gi, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const commaSeparated = normalized
+    .split(/\s*,\s*/)
+    .map((value) => normalizeAuthorName(value))
+    .filter((value) => value.length > 0);
+  if (commaSeparated.length > 1) {
+    return commaSeparated;
+  }
+
+  // Fallback for lines where separators are lost during PDF text extraction.
+  const nameLikeParts = normalized.match(/[A-Z][A-Za-z'`-]+(?:\s+[A-Z][A-Za-z'`-]+){1,2}/g);
+  if (nameLikeParts && nameLikeParts.length > 1) {
+    return nameLikeParts
+      .map((value) => normalizeAuthorName(value))
+      .filter((value) => value.length > 0);
+  }
+
+  return commaSeparated;
+};
+
 const isAuthorLine = (line: string): boolean => {
   const normalized = line.toLowerCase();
   if (normalized.includes("abstract") || normalized.includes("keywords")) {
@@ -73,7 +98,6 @@ const cleanTitleFinal = (title: string): string => {
     .trim();
 };
 
-const grobidUrl = process.env.GROBID_URL;
 const geminiModelDefault = "gemini-2.5-flash";
 
 const extractBibtexField = (text: string, field: string): string => {
@@ -112,7 +136,15 @@ const extractBibtexField = (text: string, field: string): string => {
 const extractWithGrobid = async (
   buffer: Buffer,
 ): Promise<{ title: string; authors: string[] } | null> => {
-  if (!grobidUrl) return null;
+  const grobidUrl = process.env.GROBID_URL;
+  if (!grobidUrl) {
+    console.info("[tldr][metadata] grobid disabled: GROBID_URL is not set");
+    return null;
+  }
+  console.info(
+    "[tldr][metadata] grobid request start",
+    JSON.stringify({ url: grobidUrl, bytes: buffer.length }),
+  );
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6000);
   try {
@@ -126,16 +158,35 @@ const extractWithGrobid = async (
       body: form,
       signal: controller.signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      console.warn(
+        "[tldr][metadata] grobid request failed",
+        JSON.stringify({ status: response.status }),
+      );
+      return null;
+    }
     const text = await response.text();
     const title = cleanTitleFinal(extractBibtexField(text, "title"));
     const authorText = extractBibtexField(text, "author");
     const authors = authorText ? parseAuthors(authorText) : [];
     if (!title && authors.length === 0) {
+      console.info("[tldr][metadata] grobid response had no usable title/authors");
       return null;
     }
+    console.info(
+      "[tldr][metadata] grobid metadata extracted",
+      JSON.stringify({
+        hasTitle: Boolean(title),
+        authorCount: authors.length,
+      }),
+    );
     return { title, authors };
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(
+      "[tldr][metadata] grobid request error",
+      JSON.stringify({ message }),
+    );
     return null;
   } finally {
     clearTimeout(timeout);
@@ -246,7 +297,7 @@ const extractPaperMetadata = async (buffer: Buffer, pdfPath: string) => {
       if (nextLine && isAuthorLine(nextLine) && authorLine.length < 80) {
         authorLine = `${authorLine} ${nextLine}`;
       }
-      authors = parseAuthors(authorLine);
+      authors = parseFallbackAuthors(authorLine);
     }
   }
 
